@@ -173,7 +173,8 @@ TOML
 ctx=$work/context
 install -d "$ctx/deploy/hosted"
 cp "$repo/deploy/entrypoint.sh" "$ctx/deploy/entrypoint.sh"
-cp "$here/hosted/Dockerfile" "$ctx/deploy/hosted/Dockerfile"
+# (The image carries Caddy's configuration for deploy/host-chain.sh; nothing here turns it on.)
+cp "$here/hosted/Dockerfile" "$here/hosted/Caddyfile" "$ctx/deploy/hosted/"
 fly deploy "$ctx" -c "$work/fly.toml" --dockerfile "$ctx/deploy/hosted/Dockerfile" --ha=false --depot=false --yes
 
 url="http://$IPV4:7070"

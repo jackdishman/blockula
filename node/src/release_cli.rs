@@ -19,7 +19,10 @@
 //! extracts the binary, checks its `--version` and installs it. It never runs the release's
 //! `install.sh`, so nothing the release ships is trusted before the signature is. `fetch` keeps
 //! other files of a release (the genesis file) only if they match; `pin` moves the pin to a new
-//! key only with a rotation statement signed by the pinned one.
+//! key only with a rotation statement signed by the pinned one. A key that leaked is revoked with a
+//! statement it signed itself (`pin --revocation`), recorded beside the pin ([`REVOKED_FILE`]):
+//! nothing here trusts a revoked key again, and the new key is pinned by hand, from a channel
+//! GitHub doesn't control (docs/OPERATIONS.md "If the release key is lost or compromised").
 //!
 //! `scripts/install.sh` runs `blockula release verify` (from an already-installed binary) to
 //! check a new release before installing it. Signing happens only here, with this binary, on the
@@ -30,7 +33,7 @@ use crate::crypto::{self, Keys};
 use anyhow::{anyhow, bail, ensure, Context, Result};
 use clap::{Args, Subcommand};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -67,6 +70,16 @@ pub const PIN_FILE: &str = "release-key-id";
 /// The first line of a release key rotation statement: this line, `old <key id>`, `new <key id>`,
 /// signed (`blockula release sign`) by the old key.
 pub const ROTATION_HEADER: &str = "# blockula-release-key-rotation";
+
+/// The first line of a release key revocation statement: this line, then `revoked <key id>`,
+/// signed (`blockula release sign`) by the key it revokes.
+pub const REVOCATION_HEADER: &str = "# blockula-release-key-revocation";
+
+/// The release key ids revoked on this machine (`blockula release pin --revocation`), one per
+/// line, in the pin file's directory: `~/.blockula/revoked-release-keys`.
+pub const REVOKED_FILE: &str = "revoked-release-keys";
+
+const COMPROMISE_DOC: &str = "docs/OPERATIONS.md \"If the release key is lost or compromised\"";
 
 /// Size limits on what a release source may send: a hostile mirror can't fill the disk or memory.
 const CHECKSUMS_CAP: u64 = 1 << 20;
@@ -106,7 +119,15 @@ pub enum ReleaseCmd {
         /// The signature file (or give it after the file)
         #[arg(long)]
         sig: Option<PathBuf>,
-        file: PathBuf,
+        /// Check a revocation statement instead ("# blockula-release-key-revocation", "revoked
+        /// <id>") against the key it names; records nothing (`release pin --revocation` does)
+        #[arg(long, requires = "revocation_sig", conflicts_with_all = ["key_id", "pin_file", "tag", "sig", "file", "sig_file"])]
+        revocation: Option<PathBuf>,
+        /// Its signature by the key it revokes
+        #[arg(long = "revocation-sig", requires = "revocation")]
+        revocation_sig: Option<PathBuf>,
+        #[arg(required_unless_present = "revocation")]
+        file: Option<PathBuf>,
         sig_file: Option<PathBuf>,
     },
     /// Download a release, check it against the pinned release key id, and install its binary.
@@ -139,8 +160,9 @@ pub enum ReleaseCmd {
         #[arg(long = "file")]
         files: Vec<String>,
     },
-    /// Show the pinned release key id, pin one, or move the pin to a new key with a rotation
-    /// statement signed by the pinned key
+    /// Show the pinned release key id, pin one, move the pin to a new key with a rotation
+    /// statement signed by the pinned key, or record a revocation statement signed by the key it
+    /// revokes
     Pin {
         /// The key id to pin (the first time), or the new one a rotation statement names
         #[arg(long = "key-id")]
@@ -151,6 +173,14 @@ pub enum ReleaseCmd {
         /// Its signature by the pinned key (`blockula release sign --key <old key> rotation.txt`)
         #[arg(long = "rotation-sig", requires = "rotation")]
         rotation_sig: Option<PathBuf>,
+        /// A revocation statement ("# blockula-release-key-revocation", "revoked <id>"): once it
+        /// verifies, the key id is recorded in revoked-release-keys beside the pin file, and
+        /// verify, install, fetch and pin refuse it from then on. The pin itself isn't changed
+        #[arg(long, requires = "revocation_sig", conflicts_with_all = ["key_id", "rotation"])]
+        revocation: Option<PathBuf>,
+        /// Its signature by the key it revokes (`blockula release sign --key <that key> revocation.txt`)
+        #[arg(long = "revocation-sig", requires = "revocation")]
+        revocation_sig: Option<PathBuf>,
         /// The pin file [default: ~/.blockula/release-key-id]
         #[arg(long = "pin-file")]
         pin_file: Option<PathBuf>,
@@ -295,18 +325,33 @@ fn default_pin_file() -> PathBuf {
     crate::cli_net::blockula_dir().join(PIN_FILE)
 }
 
+/// A file's text and (on Unix) its mode, both from one open file: the mode checked is the mode of
+/// the file that was read, whatever the path names a moment later. `None` when there's no file.
+fn read_with_mode(path: &Path) -> Result<Option<(String, Option<u32>)>> {
+    use std::io::Read as _;
+    let reading = || format!("reading {}", path.display());
+    let mut f = match std::fs::File::open(path) {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e).with_context(reading),
+    };
+    #[cfg(unix)]
+    let mode = {
+        use std::os::unix::fs::PermissionsExt as _;
+        Some(f.metadata().with_context(reading)?.permissions().mode())
+    };
+    #[cfg(not(unix))]
+    let mode = None;
+    let mut text = String::new();
+    f.read_to_string(&mut text).with_context(reading)?;
+    Ok(Some((text, mode)))
+}
+
 /// The pinned release key id, if any. A pin file that doesn't hold one is an error, never ignored,
 /// and so is one that others could have rewritten (writable by group or others, like ssh's keys).
 pub fn read_pin(path: &Path) -> Result<Option<String>> {
-    let text = match std::fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
-    };
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        let mode = std::fs::metadata(path)?.permissions().mode();
+    let Some((text, mode)) = read_with_mode(path)? else { return Ok(None) };
+    if let Some(mode) = mode {
         ensure!(mode & 0o022 == 0, "{} is writable by others (mode {:o}), so it can't vouch for a release key: chmod 644 it once you've checked it holds your key id", path.display(), mode & 0o777);
     }
     normalize_key_id(&text).map(Some).with_context(|| format!("{} isn't a release key id pin: fix it or remove it", path.display()))
@@ -324,6 +369,114 @@ fn write_pin(path: &Path, key_id: &str) -> Result<()> {
         std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o644))?;
     }
     std::fs::rename(&tmp, path).with_context(|| format!("writing {}", path.display()))
+}
+
+/// The release key ids revoked on this machine: [`REVOKED_FILE`] beside the pin file.
+struct Revoked {
+    file: PathBuf,
+    ids: BTreeSet<String>,
+}
+
+impl Revoked {
+    /// The list beside `pin_file` (none yet: empty). Like the pin, a file that isn't one is an
+    /// error, never ignored, and so is one others could have rewritten (they could have taken a
+    /// revocation out).
+    fn beside(pin_file: &Path) -> Result<Self> {
+        let file = pin_file.with_file_name(REVOKED_FILE);
+        let Some((text, mode)) = read_with_mode(&file)? else { return Ok(Self { file, ids: BTreeSet::new() }) };
+        if let Some(mode) = mode {
+            ensure!(mode & 0o022 == 0, "{} is writable by others (mode {:o}), so a revocation could have been taken out of it: chmod 600 it once you've checked it against the revocations you recorded", file.display(), mode & 0o777);
+        }
+        let mut ids = BTreeSet::new();
+        for line in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
+            ensure!(line.len() == 64 && crypto::is_lower_hex(line), "{} isn't a list of revoked release key ids (one 64-hex id per line): fix it; don't remove it, it's what keeps a revoked key refused", file.display());
+            ids.insert(line.to_string());
+        }
+        Ok(Self { file, ids })
+    }
+
+    fn contains(&self, id: &str) -> bool {
+        self.ids.contains(id)
+    }
+
+    /// Records `id` (atomically, mode 600). False if it was there already.
+    fn add(&mut self, id: &str) -> Result<bool> {
+        if !self.ids.insert(id.to_string()) {
+            return Ok(false);
+        }
+        if let Some(dir) = self.file.parent().filter(|d| !d.as_os_str().is_empty()) {
+            std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+        }
+        let tmp = self.file.with_extension(format!("new-{}", std::process::id()));
+        let text: String = self.ids.iter().map(|k| format!("{k}\n")).collect();
+        let written = Self::write_new(&tmp, text.as_bytes()).and_then(|()| std::fs::rename(&tmp, &self.file));
+        if let Err(e) = written {
+            let _ = std::fs::remove_file(&tmp);
+            self.ids.remove(id);
+            return Err(e).with_context(|| format!("writing {}", self.file.display()));
+        }
+        // The rename itself reaches the disk with the directory (best-effort: not every
+        // filesystem lets a directory be synced).
+        #[cfg(unix)]
+        if let Some(dir) = self.file.parent().filter(|d| !d.as_os_str().is_empty()) {
+            let _ = std::fs::File::open(dir).and_then(|d| d.sync_all());
+        }
+        Ok(true)
+    }
+
+    /// Writes `bytes` to a file that this call creates (never one that was there, nor through a
+    /// link left at its path), owner-only from the moment it exists, and on disk when it returns.
+    fn write_new(tmp: &Path, bytes: &[u8]) -> std::io::Result<()> {
+        use std::io::Write as _;
+        // A leftover of an earlier run with this pid, or something planted: the name is removed
+        // (a link itself, never what it points at), and create_new refuses whatever reappears.
+        match std::fs::remove_file(tmp) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt as _;
+            opts.mode(0o600);
+        }
+        let mut f = opts.open(tmp)?;
+        f.write_all(bytes)?;
+        f.sync_all()
+    }
+
+    /// Refuses when the pinned key is revoked: nothing it signed is trusted, a rotation statement
+    /// included (whoever has the key can sign one), so the new key is pinned by hand.
+    fn check_pin(&self, pinned: Option<&str>, pin_file: &Path) -> Result<()> {
+        match pinned {
+            Some(p) if self.contains(p) => bail!(
+                "✗ the release key {p} pinned in {} is revoked (recorded in {}), so nothing it signed is trusted, a rotation statement included. Take the new release key id from a channel GitHub doesn't control (your operators' channel, the website), check that they agree, then re-pin by hand: rm {} && blockula release pin --key-id <new release key id> ({COMPROMISE_DOC})",
+                pin_file.display(),
+                self.file.display(),
+                pin_file.display()
+            ),
+            _ => Ok(()),
+        }
+    }
+
+    /// Refuses a revoked key id someone gave (`--key-id`).
+    fn check_given(&self, given: &str) -> Result<()> {
+        ensure!(!self.contains(given), "✗ release key {given} is revoked (recorded in {}); refusing. Take the new release key id from a channel GitHub doesn't control ({COMPROMISE_DOC})", self.file.display());
+        Ok(())
+    }
+
+    /// The built-in key id as far as it still counts: empty once it's revoked, so another key can
+    /// be pinned by hand (the built-in one no longer vouches for anything).
+    fn builtin<'a>(&self, builtin: &'a str, pin_file: &Path, pinned: bool) -> &'a str {
+        if builtin.is_empty() || !self.contains(builtin) {
+            return builtin;
+        }
+        if !pinned {
+            eprintln!("note: the release key this blockula was built with ({builtin}) is revoked (recorded in {}), so it vouches for nothing here; {} decides", self.file.display(), pin_file.display());
+        }
+        ""
+    }
 }
 
 /// The release key a command trusts: the pinned one; or, with nothing pinned yet, the one given
@@ -360,7 +513,12 @@ fn verify_key(given: Option<&str>, pin_file: &Path, builtin: &str) -> Result<(St
         return Ok((TrustedKey::resolve_with(None, pin_file, builtin)?.id, None));
     };
     let given = normalize_key_id(given)?;
-    let trusted = match read_pin(pin_file)? {
+    let pinned = read_pin(pin_file)?;
+    let revoked = Revoked::beside(pin_file)?;
+    revoked.check_pin(pinned.as_deref(), pin_file)?;
+    revoked.check_given(&given)?;
+    let builtin = revoked.builtin(builtin, pin_file, pinned.is_some());
+    let trusted = match pinned {
         Some(p) => Some((p, format!("pinned in {}", pin_file.display()))),
         None if !builtin.is_empty() => Some((builtin.to_string(), "built into this blockula".to_string())),
         None => None,
@@ -375,9 +533,24 @@ impl TrustedKey {
     /// The key `install` and `fetch` check a release against: the pin, which a different key id
     /// given can't override; with nothing pinned, the key id given (which must be the built-in
     /// one, if there is one) or the built-in one. `builtin` is [`BUILTIN_KEY_ID`] (tests pass one).
+    /// A key revoked on this machine is never the answer: a revoked pin is refused until the
+    /// operator re-pins by hand, and a revoked built-in key counts as none.
     fn resolve_with(given: Option<&str>, pin_file: &Path, builtin: &str) -> Result<Self> {
         let pinned = read_pin(pin_file)?;
         let given = given.map(normalize_key_id).transpose()?;
+        let revoked = Revoked::beside(pin_file)?;
+        revoked.check_pin(pinned.as_deref(), pin_file)?;
+        if let Some(g) = &given {
+            revoked.check_given(g)?;
+        }
+        if pinned.is_none() && given.is_none() && revoked.contains(builtin) {
+            bail!(
+                "✗ the release key this blockula was built with ({builtin}) is revoked (recorded in {}), and nothing is pinned in {}. Take the new release key id from a channel GitHub doesn't control (your operators' channel, the website), check that they agree, then pin it: blockula release pin --key-id <new release key id> ({COMPROMISE_DOC})",
+                revoked.file.display(),
+                pin_file.display()
+            );
+        }
+        let builtin = revoked.builtin(builtin, pin_file, pinned.is_some());
         match (pinned, given) {
             (Some(p), Some(g)) if p != g => bail!(
                 "✗ the release key id pinned in {} is {p}, not {g}. A new release key is accepted only with a rotation statement signed by the pinned one: blockula release pin --key-id {g} --rotation rotation.txt --rotation-sig rotation.txt.sig (docs/OPERATIONS.md \"The release key\")",
@@ -427,6 +600,55 @@ pub fn parse_rotation(file: &[u8]) -> Result<(String, String)> {
     let (old, new) = (id(lines[1], "old")?, id(lines[2], "new")?);
     ensure!(old != new, "it rotates {old} to itself");
     Ok((old, new))
+}
+
+/// The key id a revocation statement revokes. Exactly two lines: [`REVOCATION_HEADER`], then
+/// `revoked <key id>` (a final newline is optional). Its first line can't be a release's, a
+/// rotation statement's or a checkpoint's, nor theirs its, so nothing the key signed for another
+/// purpose revokes it and a revocation passes for nothing else.
+pub fn parse_revocation(file: &[u8]) -> Result<String> {
+    let text = std::str::from_utf8(file).map_err(|_| anyhow!("it isn't UTF-8"))?;
+    let lines: Vec<&str> = text.strip_suffix('\n').unwrap_or(text).split('\n').collect();
+    ensure!(lines.len() == 2 && lines[0] == REVOCATION_HEADER, "a revocation statement is two lines: \"{REVOCATION_HEADER}\", \"revoked <key id>\"");
+    let k = lines[1].strip_prefix("revoked ").ok_or_else(|| anyhow!("expected \"revoked <key id>\", got {:?}", lines[1]))?;
+    ensure!(k.len() == 64 && crypto::is_lower_hex(k), "revoked: {k:?} isn't a key id (64 lowercase hex)");
+    Ok(k.to_string())
+}
+
+/// The key id `statement` revokes, if `sig` is that key's signature on it: a key is revoked only
+/// by itself. (Whoever holds a key can revoke it, which costs them the key: that's the point.)
+pub fn verify_revocation(statement: &[u8], sig: &ReleaseSignature) -> Result<String> {
+    let id = parse_revocation(statement)?;
+    verify(sig, statement, &id).map_err(|e| anyhow!("{e} (a revocation statement is signed by the key it revokes)"))?;
+    Ok(id)
+}
+
+fn read_signature(path: &Path) -> Result<ReleaseSignature> {
+    serde_json::from_slice(&std::fs::read(path).with_context(|| format!("reading {}", path.display()))?).with_context(|| format!("{} isn't a release signature", path.display()))
+}
+
+/// `blockula release pin --revocation`: records the key a verified statement revokes in
+/// [`REVOKED_FILE`] beside the pin file. The pin isn't touched: the new key is pinned by hand.
+fn record_revocation(statement: &Path, sig_path: &Path, pin_file: &Path, builtin: &str) -> Result<()> {
+    let bytes = std::fs::read(statement).with_context(|| format!("reading {}", statement.display()))?;
+    let sig = read_signature(sig_path)?;
+    let id = verify_revocation(&bytes, &sig).map_err(|e| anyhow!("✗ {}: {e}; nothing is recorded", statement.display()))?;
+    let mut revoked = Revoked::beside(pin_file)?;
+    if revoked.add(&id)? {
+        println!("⛔ Release key {id} is revoked, by a statement it signed: recorded in {}. verify, install, fetch and pin refuse it from now on.", revoked.file.display());
+    } else {
+        println!("✓ release key {id} was already recorded as revoked in {}", revoked.file.display());
+    }
+    // (A pin file that can't be read doesn't stop a revocation from being recorded.)
+    let pinned = read_pin(pin_file).ok().flatten();
+    let advice = "Take the new release key id from a channel GitHub doesn't control (your operators' channel, the website), check that they agree, then";
+    match pinned {
+        Some(p) if p == id => println!("It's the key pinned in {}. {advice} re-pin by hand: rm {} && blockula release pin --key-id <new release key id> ({COMPROMISE_DOC})", pin_file.display(), pin_file.display()),
+        None if builtin == id => println!("It's the key this blockula was built with, and nothing is pinned. {advice} pin it: blockula release pin --key-id <new release key id> ({COMPROMISE_DOC})"),
+        Some(p) => println!("It isn't the key pinned here ({p}): the pin is unchanged."),
+        None => println!("Nothing is pinned here, and it isn't the key this blockula was built with: nothing else changes."),
+    }
+    Ok(())
 }
 
 /// Where a release's files come from. None of it is trusted: everything is checked against the
@@ -704,6 +926,12 @@ fn pin(key_id: Option<String>, rotation: Option<(PathBuf, PathBuf)>, pin_file: O
 fn pin_with(key_id: Option<String>, rotation: Option<(PathBuf, PathBuf)>, path: PathBuf, builtin: &str) -> Result<()> {
     let pinned = read_pin(&path)?;
     let key_id = key_id.as_deref().map(normalize_key_id).transpose()?;
+    let revoked = Revoked::beside(&path)?;
+    revoked.check_pin(pinned.as_deref(), &path)?;
+    if let Some(k) = &key_id {
+        revoked.check_given(k)?;
+    }
+    let builtin = revoked.builtin(builtin, &path, pinned.is_some());
     match (key_id, rotation) {
         (None, None) => match pinned {
             Some(p) => {
@@ -733,7 +961,7 @@ fn pin_with(key_id: Option<String>, rotation: Option<(PathBuf, PathBuf)>, path: 
                 None => bail!("nothing is pinned in {}, so no key can vouch for a rotation: pin a key id with --key-id alone", path.display()),
             };
             let bytes = std::fs::read(&statement).with_context(|| format!("reading {}", statement.display()))?;
-            let sig: ReleaseSignature = serde_json::from_slice(&std::fs::read(&sig_path).with_context(|| format!("reading {}", sig_path.display()))?).with_context(|| format!("{} isn't a release signature", sig_path.display()))?;
+            let sig = read_signature(&sig_path)?;
             verify(&sig, &bytes, &p).map_err(|e| anyhow!("✗ {}: {e} (a rotation statement must be signed by {whose}); the pin is unchanged", statement.display()))?;
             let (old, new) = parse_rotation(&bytes).map_err(|e| anyhow!("✗ {}: {e}; the pin is unchanged", statement.display()))?;
             ensure!(old == p, "✗ the statement rotates away from {old}, not {p} ({whose}); the pin is unchanged");
@@ -789,7 +1017,14 @@ pub fn run(cmd: ReleaseCmd) -> Result<()> {
             println!("{}", serde_json::to_string(&sig)?);
             eprintln!("signed {} with key {}", file.display(), sig.key_id);
         }
-        ReleaseCmd::Verify { key_id, pin_file, tag, sig, file, sig_file } => {
+        ReleaseCmd::Verify { revocation: Some(statement), revocation_sig, .. } => {
+            let sig_path = revocation_sig.ok_or_else(|| anyhow!("--revocation needs --revocation-sig <revocation.txt.sig>"))?;
+            let bytes = std::fs::read(&statement).with_context(|| format!("reading {}", statement.display()))?;
+            let id = verify_revocation(&bytes, &read_signature(&sig_path)?).map_err(|e| anyhow!("✗ {}: {e}", statement.display()))?;
+            println!("✓ {} revokes release key {id}, and is signed by it. Record it here with: blockula release pin --revocation {} --revocation-sig {}", statement.display(), statement.display(), sig_path.display());
+        }
+        ReleaseCmd::Verify { key_id, pin_file, tag, sig, file, sig_file, .. } => {
+            let file = file.ok_or_else(|| anyhow!("name the file to verify"))?;
             let (key_id, note) = verify_key(key_id.as_deref(), &pin_file.unwrap_or_else(default_pin_file), BUILTIN_KEY_ID)?;
             if let Some(note) = note {
                 eprintln!("{note}");
@@ -798,7 +1033,7 @@ pub fn run(cmd: ReleaseCmd) -> Result<()> {
                 (Some(s), None) | (None, Some(s)) => s,
                 _ => bail!("give the signature file once: --sig <file.sig> <file>, or <file> <file.sig>"),
             };
-            let sig: ReleaseSignature = serde_json::from_slice(&std::fs::read(&sig_path).with_context(|| format!("reading {}", sig_path.display()))?).with_context(|| format!("{} isn't a release signature", sig_path.display()))?;
+            let sig = read_signature(&sig_path)?;
             let bytes = std::fs::read(&file).with_context(|| format!("reading {}", file.display()))?;
             verify(&sig, &bytes, &key_id).map_err(|e| anyhow!("✗ {}: {e}", file.display()))?;
             if let Some(tag) = &tag {
@@ -811,7 +1046,11 @@ pub fn run(cmd: ReleaseCmd) -> Result<()> {
         }
         ReleaseCmd::Install { tag, src, to, provenance } => install(&tag, &src, to, provenance)?,
         ReleaseCmd::Fetch { tag, src, dir, files } => fetch(&tag, &src, &dir, &files)?,
-        ReleaseCmd::Pin { key_id, rotation, rotation_sig, pin_file } => pin(key_id, rotation.zip(rotation_sig), pin_file)?,
+        ReleaseCmd::Pin { revocation: Some(statement), revocation_sig, pin_file, .. } => {
+            let sig_path = revocation_sig.ok_or_else(|| anyhow!("--revocation needs --revocation-sig <revocation.txt.sig>"))?;
+            record_revocation(&statement, &sig_path, &pin_file.unwrap_or_else(default_pin_file), BUILTIN_KEY_ID)?;
+        }
+        ReleaseCmd::Pin { key_id, rotation, rotation_sig, pin_file, .. } => pin(key_id, rotation.zip(rotation_sig), pin_file)?,
         ReleaseCmd::Selftest => {
             selftest()?;
             println!("✓ release signature selftest passed");
@@ -863,11 +1102,11 @@ mod tests {
         std::fs::write(&sig_path, format!("{line}\n")).unwrap();
         // (A pin file of the test's own: nothing pinned.)
         let pin = Some(dir.join("release-key-id"));
-        run(ReleaseCmd::Verify { key_id: Some(id.clone()), pin_file: pin.clone(), tag: None, sig: Some(sig_path.clone()), file: file.clone(), sig_file: None }).unwrap();
-        run(ReleaseCmd::Verify { key_id: Some(id.clone()), pin_file: pin.clone(), tag: None, sig: None, file: file.clone(), sig_file: Some(sig_path.clone()) }).unwrap();
-        assert!(run(ReleaseCmd::Verify { key_id: Some(id.clone()), pin_file: pin.clone(), tag: None, sig: None, file: file.clone(), sig_file: None }).is_err());
+        run(ReleaseCmd::Verify { key_id: Some(id.clone()), pin_file: pin.clone(), tag: None, sig: Some(sig_path.clone()), revocation: None, revocation_sig: None, file: Some(file.clone()), sig_file: None }).unwrap();
+        run(ReleaseCmd::Verify { key_id: Some(id.clone()), pin_file: pin.clone(), tag: None, sig: None, revocation: None, revocation_sig: None, file: Some(file.clone()), sig_file: Some(sig_path.clone()) }).unwrap();
+        assert!(run(ReleaseCmd::Verify { key_id: Some(id.clone()), pin_file: pin.clone(), tag: None, sig: None, revocation: None, revocation_sig: None, file: Some(file.clone()), sig_file: None }).is_err());
         // This checksums.txt names no release, so it can't be bound to one.
-        let untagged = run(ReleaseCmd::Verify { key_id: Some(id), pin_file: pin, tag: Some("v0.5.0".into()), sig: Some(sig_path), file: file.clone(), sig_file: None });
+        let untagged = run(ReleaseCmd::Verify { key_id: Some(id), pin_file: pin, tag: Some("v0.5.0".into()), sig: Some(sig_path), revocation: None, revocation_sig: None, file: Some(file.clone()), sig_file: None });
         assert!(untagged.unwrap_err().to_string().contains("names no release"));
         std::fs::remove_dir_all(dir).ok();
     }
@@ -885,7 +1124,7 @@ mod tests {
         let old = "# blockula-release v0.5.0\nabc  blockula-x86_64-unknown-linux-gnu.tar.gz\n";
         std::fs::write(&file, old).unwrap();
         std::fs::write(&sig_path, serde_json::to_string(&sign(&keys, old.as_bytes())).unwrap()).unwrap();
-        let verify_as = |tag: &str| run(ReleaseCmd::Verify { key_id: Some(id.clone()), pin_file: Some(dir.join("release-key-id")), tag: Some(tag.into()), sig: Some(sig_path.clone()), file: file.clone(), sig_file: None });
+        let verify_as = |tag: &str| run(ReleaseCmd::Verify { key_id: Some(id.clone()), pin_file: Some(dir.join("release-key-id")), tag: Some(tag.into()), sig: Some(sig_path.clone()), revocation: None, revocation_sig: None, file: Some(file.clone()), sig_file: None });
         verify_as("v0.5.0").unwrap();
         // The older release, replayed as the one asked for.
         assert!(verify_as("v0.5.1").unwrap_err().to_string().contains("for release \"v0.5.0\", not v0.5.1"));
@@ -1160,6 +1399,237 @@ mod tests {
         assert!(parse_rotation(format!("{ROTATION_HEADER}\nold {old_id}\nnew {old_id}\n").as_bytes()).is_err());
         assert!(parse_rotation(format!("{ROTATION_HEADER}\nold {old_id}\nnew {new_id}\nextra\n").as_bytes()).is_err());
         assert!(parse_rotation(format!("{ROTATION_HEADER}\nnew {new_id}\nold {old_id}\n").as_bytes()).is_err());
+        std::fs::remove_dir_all(t).ok();
+    }
+
+    fn signed_statement(dir: &Path, name: &str, text: &str, by: &Keys) -> (PathBuf, PathBuf) {
+        let (f, sig) = (dir.join(name), dir.join(format!("{name}.sig")));
+        std::fs::write(&f, text).unwrap();
+        std::fs::write(&sig, serde_json::to_string(&sign(by, text.as_bytes())).unwrap()).unwrap();
+        (f, sig)
+    }
+
+    /// A revocation statement is two lines, signed by the key it revokes, and nothing else the key
+    /// signed (a rotation statement, a release's checksums.txt) passes for one, nor it for them.
+    #[test]
+    fn a_revocation_is_signed_by_the_key_it_revokes() {
+        let t = scratch("revocation");
+        let (k, other) = (Keys::from_seed([0x5e; 32]), Keys::from_seed([6; 32]));
+        let (kid, oid) = (key_id(&k.public_key()), key_id(&other.public_key()));
+        assert_eq!(kid, TEST_RELEASE_KEY_ID);
+        let text = format!("{REVOCATION_HEADER}\nrevoked {kid}\n");
+        assert_eq!(parse_revocation(text.as_bytes()).unwrap(), kid);
+        assert_eq!(parse_revocation(text.trim_end().as_bytes()).unwrap(), kid);
+        assert_eq!(verify_revocation(text.as_bytes(), &sign(&k, text.as_bytes())).unwrap(), kid);
+        // Signed by another key (anyone could write the statement): refused.
+        let err = verify_revocation(text.as_bytes(), &sign(&other, text.as_bytes())).unwrap_err().to_string();
+        assert!(err.contains(&format!("signed by key {oid}, not the release key {kid}")) && err.contains("signed by the key it revokes"), "{err}");
+        // A changed statement under the genuine signature.
+        let about_other = format!("{REVOCATION_HEADER}\nrevoked {oid}\n");
+        assert!(verify_revocation(about_other.as_bytes(), &sign(&k, text.as_bytes())).is_err());
+        // The first line, and nothing but the two lines.
+        for bad in [
+            format!("# blockula-release-key-revoked\nrevoked {kid}\n"),
+            format!("revoked {kid}\n"),
+            format!("\n{REVOCATION_HEADER}\nrevoked {kid}\n"),
+            format!("{REVOCATION_HEADER}\nrevoked {kid}\nnew {oid}\n"),
+            format!("{REVOCATION_HEADER}\nrevoked {kid}\n\n"),
+            format!("{REVOCATION_HEADER}\nrevoked {}\n", kid.to_uppercase()),
+            format!("{REVOCATION_HEADER}\nrevoked  {kid}\n"),
+            format!("{REVOCATION_HEADER}\nold {kid}\n"),
+            format!("{REVOCATION_HEADER}\r\nrevoked {kid}\r\n"),
+            format!("{REVOCATION_HEADER}\nrevoked {}\n", &kid[..40]),
+        ] {
+            assert!(parse_revocation(bad.as_bytes()).is_err(), "accepted {bad:?}");
+            assert!(verify_revocation(bad.as_bytes(), &sign(&k, bad.as_bytes())).is_err(), "accepted {bad:?}, signed");
+        }
+        // A rotation statement the key genuinely signed isn't a revocation of it...
+        let rotation = format!("{ROTATION_HEADER}\nold {kid}\nnew {oid}\n");
+        assert!(verify_revocation(rotation.as_bytes(), &sign(&k, rotation.as_bytes())).unwrap_err().to_string().contains("two lines"));
+        // ...nor is a release's checksums.txt, nor a revocation either of them.
+        let checksums = format!("{TAG_LINE_PREFIX}v1.0.0\n{}  install.sh\n", "a".repeat(64));
+        assert!(verify_revocation(checksums.as_bytes(), &sign(&k, checksums.as_bytes())).is_err());
+        assert!(parse_rotation(text.as_bytes()).unwrap_err().to_string().contains("three lines"));
+        assert!(check_tag(text.as_bytes(), "v1.0.0").is_err() && parse_checksums(text.as_bytes(), "v1.0.0").is_err());
+
+        // The CLI: `pin --rotation` refuses a revocation, `pin --revocation` a rotation statement,
+        // and `verify --revocation` checks one without recording it.
+        let pin = t.join("home/release-key-id");
+        let (rev, rev_sig) = signed_statement(&t, "revocation.txt", &text, &k);
+        let (rot, rot_sig) = signed_statement(&t, "rotation.txt", &rotation, &k);
+        pin_with(Some(kid.clone()), None, pin.clone(), "").unwrap();
+        assert!(pin_with(Some(oid.clone()), Some((rev.clone(), rev_sig.clone())), pin.clone(), "").unwrap_err().to_string().contains("three lines"));
+        assert!(record_revocation(&rot, &rot_sig, &pin, "").unwrap_err().to_string().contains("two lines"));
+        let (forged, forged_sig) = signed_statement(&t, "forged.txt", &text, &other);
+        assert!(record_revocation(&forged, &forged_sig, &pin, "").unwrap_err().to_string().contains("nothing is recorded"));
+        let check = |f: &Path, s: &Path| run(ReleaseCmd::Verify { key_id: None, pin_file: Some(pin.clone()), tag: None, sig: None, revocation: Some(f.into()), revocation_sig: Some(s.into()), file: None, sig_file: None });
+        check(&rev, &rev_sig).unwrap();
+        assert!(check(&rot, &rot_sig).is_err() && check(&forged, &forged_sig).is_err() && check(&rev, &rot_sig).is_err());
+        // None of that recorded anything or moved the pin.
+        assert!(!pin.with_file_name(REVOKED_FILE).exists());
+        assert_eq!(read_pin(&pin).unwrap(), Some(kid));
+        std::fs::remove_dir_all(t).ok();
+    }
+
+    /// The revoked list is written to a file its writer creates, owner-only from the start: never
+    /// through a link (or over a file) left at the temporary path, and nothing is left behind.
+    #[test]
+    fn the_revoked_list_is_written_to_a_new_owner_only_file() {
+        let t = scratch("revoked-write");
+        let home = t.join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        let pin = home.join("release-key-id");
+        let list = home.join(REVOKED_FILE);
+        let tmp = list.with_extension(format!("new-{}", std::process::id()));
+        let (a, b) = ("a".repeat(64), "b".repeat(64));
+        // Something planted at the temporary path: a link to a file elsewhere, which stays as it was.
+        let victim = t.join("victim");
+        std::fs::write(&victim, "untouched\n").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&victim, &tmp).unwrap();
+        #[cfg(not(unix))]
+        std::fs::write(&tmp, "stale\n").unwrap();
+        let mut revoked = Revoked::beside(&pin).unwrap();
+        assert!(revoked.add(&a).unwrap() && !revoked.add(&a).unwrap());
+        assert_eq!(std::fs::read_to_string(&victim).unwrap(), "untouched\n");
+        assert_eq!(std::fs::read_to_string(&list).unwrap(), format!("{a}\n"));
+        assert!(!std::fs::symlink_metadata(&list).unwrap().file_type().is_symlink());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode(&list), 0o600);
+            // The temporary file is 600 when it's created, whatever the umask would have allowed.
+            Revoked::write_new(&tmp, b"x").unwrap();
+            assert_eq!(mode(&tmp), 0o600);
+            // A list that can't be put in place: an error, no temporary file, and nothing counted
+            // as recorded.
+            std::fs::remove_file(&list).unwrap();
+            std::fs::create_dir(&list).unwrap();
+            let mut blocked = Revoked { file: list.clone(), ids: BTreeSet::new() };
+            assert!(blocked.add(&b).is_err() && !blocked.contains(&b));
+            std::fs::remove_dir(&list).unwrap();
+        }
+        assert!(!tmp.exists() && std::fs::symlink_metadata(&tmp).is_err(), "no temporary file left");
+        std::fs::remove_dir_all(t).ok();
+    }
+
+    /// `verify --revocation` checks a statement against the key it names and consults no pin, so
+    /// it takes none: a `--pin-file` that would be ignored is refused.
+    #[test]
+    fn verify_revocation_takes_no_pin_file() {
+        use clap::Parser;
+        #[derive(Parser)]
+        struct Rel {
+            #[command(subcommand)]
+            cmd: ReleaseCmd,
+        }
+        let parse = |args: &[&str]| Rel::try_parse_from(["release"].iter().chain(args)).map(|r| r.cmd).map_err(|e| e.kind());
+        assert!(matches!(parse(&["verify", "--revocation", "r.txt", "--revocation-sig", "r.sig"]), Ok(ReleaseCmd::Verify { revocation: Some(_), pin_file: None, .. })));
+        for extra in [["--pin-file", "p"], ["--key-id", "k"], ["--tag", "v1.2.3"]] {
+            let args = [&["verify", "--revocation", "r.txt", "--revocation-sig", "r.sig"][..], &extra[..]].concat();
+            assert_eq!(parse(&args).err(), Some(clap::error::ErrorKind::ArgumentConflict), "{extra:?}");
+        }
+        // Recording one does take the pin file: the list lives beside it.
+        assert!(parse(&["pin", "--revocation", "r.txt", "--revocation-sig", "r.sig", "--pin-file", "p"]).is_ok());
+        assert!(parse(&["verify", "--pin-file", "p", "--sig", "c.sig", "c.txt"]).is_ok());
+    }
+
+    /// Once a revocation is recorded, verify, install, fetch and pin refuse the key, naming it; the
+    /// pin file is never changed by it, and the operator pins the new key by hand.
+    #[test]
+    fn a_revoked_key_is_refused_until_the_operator_repins() {
+        let t = scratch("revoked");
+        let (k, new, other) = (Keys::from_seed([0x5e; 32]), Keys::from_seed([21; 32]), Keys::from_seed([22; 32]));
+        let (kid, nid, oid) = (key_id(&k.public_key()), key_id(&new.public_key()), key_id(&other.public_key()));
+        let pin = t.join("home/release-key-id");
+        let list = pin.with_file_name(REVOKED_FILE);
+        let dest = t.join("bin/blockula");
+        let inst = |tag: &str, a: SourceArgs, builtin: &str| install_with(tag, &a, Some(dest.clone()), false, builtin).map_err(|e| e.to_string());
+        let p = |k: Option<&str>, r: Option<(&Path, &Path)>, builtin: &str| pin_with(k.map(String::from), r.map(|(a, b)| (a.to_path_buf(), b.to_path_buf())), pin.clone(), builtin).map_err(|e| e.to_string());
+        let old_rel = t.join("old");
+        fake_release(&old_rel, "v9.9.9", &k, "blockula 9.9.9");
+        inst("v9.9.9", from_dir(&old_rel, Some(&kid), &pin), "").unwrap();
+        assert_eq!(read_pin(&pin).unwrap(), Some(kid.clone()));
+
+        // Another key's revocation is recorded, and changes nothing for the pinned key.
+        let (f, s) = signed_statement(&t, "other.txt", &format!("{REVOCATION_HEADER}\nrevoked {oid}\n"), &other);
+        record_revocation(&f, &s, &pin, "").unwrap();
+        inst("v9.9.9", from_dir(&old_rel, None, &pin), "").unwrap();
+        assert!(verify_key(Some(&oid), &pin, "").unwrap_err().to_string().contains(&format!("release key {oid} is revoked")));
+
+        // The pinned key's own revocation. The pin file is untouched, byte for byte.
+        let pin_before = std::fs::read(&pin).unwrap();
+        let (f, s) = signed_statement(&t, "revocation.txt", &format!("{REVOCATION_HEADER}\nrevoked {kid}\n"), &k);
+        record_revocation(&f, &s, &pin, "").unwrap();
+        record_revocation(&f, &s, &pin, "").unwrap();
+        run(ReleaseCmd::Pin { key_id: None, rotation: None, rotation_sig: None, revocation: Some(f.clone()), revocation_sig: Some(s.clone()), pin_file: Some(pin.clone()) }).unwrap();
+        assert_eq!(std::fs::read(&pin).unwrap(), pin_before);
+        assert_eq!(std::fs::read_to_string(&list).unwrap(), { let mut ids = [kid.clone(), oid.clone()]; ids.sort(); format!("{}\n{}\n", ids[0], ids[1]) });
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            assert_eq!(std::fs::metadata(&list).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+        assert_eq!(std::fs::read_dir(t.join("home")).unwrap().count(), 2, "no temporary file left");
+
+        // Everything that would trust the pinned key refuses, naming it and the way out.
+        let refused = |e: String| assert!(e.contains(&format!("the release key {kid} pinned in")) && e.contains("is revoked") && e.contains("GitHub doesn't control") && e.contains("release pin --key-id <new release key id>"), "{e}");
+        refused(inst("v9.9.9", from_dir(&old_rel, None, &pin), "").unwrap_err());
+        refused(inst("v9.9.9", from_dir(&old_rel, Some(&kid), &pin), "").unwrap_err());
+        refused(fetch_with("v9.9.9", &from_dir(&old_rel, None, &pin), &t.join("fetched"), &["genesis-blockula-1.json".into()], "").unwrap_err().to_string());
+        assert!(!t.join("fetched").exists());
+        refused(verify_key(None, &pin, "").unwrap_err().to_string());
+        refused(verify_key(Some(&kid), &pin, "").unwrap_err().to_string());
+        refused(verify_key(Some(&nid), &pin, "").unwrap_err().to_string());
+        refused(p(None, None, "").unwrap_err());
+        refused(p(Some(&kid), None, "").unwrap_err());
+        refused(p(Some(&nid), None, "").unwrap_err());
+        let checksums = old_rel.join("checksums.txt");
+        refused(run(ReleaseCmd::Verify { key_id: Some(kid.clone()), pin_file: Some(pin.clone()), tag: None, sig: Some(old_rel.join("checksums.txt.sig")), revocation: None, revocation_sig: None, file: Some(checksums), sig_file: None }).unwrap_err().to_string());
+        // A rotation statement the revoked key signed moves nothing: whoever has the key can sign
+        // one, so it's exactly what a thief would publish.
+        let (rf, rs) = signed_statement(&t, "rotation.txt", &format!("{ROTATION_HEADER}\nold {kid}\nnew {oid}\n"), &k);
+        refused(p(Some(&nid), Some((&rf, &rs)), "").unwrap_err());
+        // A release the new key signed isn't installed past the revoked pin either.
+        let new_rel = t.join("new");
+        fake_release(&new_rel, "v9.9.10", &new, "blockula 9.9.10");
+        refused(inst("v9.9.10", from_dir(&new_rel, Some(&nid), &pin), "").unwrap_err());
+        assert_eq!(std::fs::read(&pin).unwrap(), pin_before);
+        assert_eq!(reports(&dest).as_deref(), Some("blockula 9.9.9"));
+
+        // The way out: remove the pin, pin the new key by hand. A revoked key is never pinned
+        // again, and a binary built with the revoked key no longer insists on it.
+        std::fs::remove_file(&pin).unwrap();
+        assert!(p(Some(&kid), None, "").unwrap_err().contains(&format!("release key {kid} is revoked")));
+        assert!(p(Some(&kid.to_uppercase()), None, &kid).unwrap_err().contains("is revoked"));
+        assert!(inst("v9.9.9", from_dir(&old_rel, Some(&kid), &pin), &kid).unwrap_err().contains(&format!("release key {kid} is revoked")));
+        let err = inst("v9.9.9", from_dir(&old_rel, None, &pin), &kid).unwrap_err();
+        assert!(err.contains(&format!("the release key this blockula was built with ({kid}) is revoked")) && err.contains("GitHub doesn't control"), "{err}");
+        assert!(verify_key(None, &pin, &kid).unwrap_err().to_string().contains("built with"));
+        assert!(p(Some(&nid), Some((&rf, &rs)), &kid).unwrap_err().contains("nothing is pinned"));
+        assert!(!pin.exists());
+        // (A binary built with a key that isn't revoked still pins only that one.)
+        assert!(p(Some(&nid), None, &"ab".repeat(32)).unwrap_err().contains("you gave"));
+        p(Some(&nid), None, &kid).unwrap();
+        assert_eq!(read_pin(&pin).unwrap(), Some(nid.clone()));
+        inst("v9.9.10", from_dir(&new_rel, None, &pin), &kid).unwrap();
+        assert_eq!(reports(&dest).as_deref(), Some("blockula 9.9.10"));
+        // The old key's releases stay refused: by the pin, and by name when it's given.
+        assert!(inst("v9.9.9", from_dir(&old_rel, None, &pin), &kid).unwrap_err().contains(&format!("signed by key {kid}, not the release key {nid}")));
+        assert!(inst("v9.9.9", from_dir(&old_rel, Some(&kid), &pin), &kid).unwrap_err().contains("is revoked"));
+        assert_eq!(verify_key(Some(&nid), &pin, &kid).unwrap(), (nid.clone(), None));
+
+        // The list is held like the pin: one others could rewrite, or that isn't one, is an error.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            std::fs::set_permissions(&list, std::fs::Permissions::from_mode(0o666)).unwrap();
+            assert!(inst("v9.9.10", from_dir(&new_rel, None, &pin), "").unwrap_err().contains("is writable by others"));
+            std::fs::set_permissions(&list, std::fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        std::fs::write(&list, "not a key id\n").unwrap();
+        assert!(inst("v9.9.10", from_dir(&new_rel, None, &pin), "").unwrap_err().contains("isn't a list of revoked release key ids"));
         std::fs::remove_dir_all(t).ok();
     }
 

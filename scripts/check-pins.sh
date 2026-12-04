@@ -34,6 +34,7 @@ while read -r where image; do
   [[ $image =~ @sha256:[0-9a-f]{64}$ ]] || bad "image not pinned by digest: $where $image"
 done < <( {
   grep -nE '^FROM ' deploy/Dockerfile | sed -E 's/^([0-9]+):FROM ([^ ]+).*/deploy\/Dockerfile:\1 \2/'
+  grep -nE '^FROM ' deploy/hosted/Dockerfile | sed -E 's/^([0-9]+):FROM ([^ ]+).*/deploy\/hosted\/Dockerfile:\1 \2/'
   grep -nE '^(RELEASE|WALLET)_IMAGE=' scripts/reproduce-release.sh | sed -E 's/^([0-9]+):[A-Z]+_IMAGE=/scripts\/reproduce-release.sh:\1 /'
   grep -noE '(image|container): *"?[^"}, ]+' deploy/monitoring/docker-compose.yml "${workflows[@]}" /dev/null \
     | grep -vF "\${{" | sed -E 's/^([^:]+:[0-9]+):(image|container): *"?/\1 /'
@@ -76,6 +77,31 @@ grep -qF 'scripts/build-ghost-wasm.sh --check' .github/workflows/ci.yml || bad "
 while IFS= read -r hit; do
   bad "wasm-bindgen-cli installed another way than scripts/install-wasm-bindgen.sh: $hit"
 done < <(grep -nE 'cargo[[:space:]]+install[^#]*wasm-bindgen|releases/download/[^ ]*wasm-bindgen' "${workflows[@]}" /dev/null || true)
+
+# The hosted chain's image (deploy/hosted/Dockerfile): both stages on a pinned base, and the Caddy
+# that terminates its TLS is one release archive, by version and sha256 (the linux/amd64 line of
+# that release's checksums), checked before it's unpacked. A bump changes the three lines here.
+caddy_version=v2.11.9
+caddy_sha256=5b8cb7faf8726a2028ad96a66e54e6e81e8f361bc6175e5d22bbd997cc5177fb
+[ "$(grep -cE '^FROM [^ ]+@sha256:[0-9a-f]{64}( AS [a-z]+)?$' deploy/hosted/Dockerfile)" = 2 ] || bad "deploy/hosted/Dockerfile must have two stages, each FROM an image pinned by digest"
+[ "$(grep -cE '^FROM ' deploy/hosted/Dockerfile)" = 2 ] || bad "deploy/hosted/Dockerfile has a stage this check doesn't know"
+[ "$(sed -nE 's/^ARG CADDY_VERSION=//p' deploy/hosted/Dockerfile)" = "$caddy_version" ] || bad "deploy/hosted/Dockerfile's CADDY_VERSION isn't $caddy_version"
+[ "$(sed -nE 's/^ARG CADDY_SHA256=//p' deploy/hosted/Dockerfile)" = "$caddy_sha256" ] || bad "deploy/hosted/Dockerfile's CADDY_SHA256 isn't $caddy_version's ($caddy_sha256)"
+# shellcheck disable=SC2016 # the Dockerfile's own text, not for this shell to expand
+grep -qF 'https://github.com/caddyserver/caddy/releases/download/$CADDY_VERSION/caddy_${CADDY_VERSION#v}_linux_amd64.tar.gz' deploy/hosted/Dockerfile || bad "deploy/hosted/Dockerfile must fetch Caddy's official linux/amd64 release archive for CADDY_VERSION"
+# shellcheck disable=SC2016
+grep -qF 'echo "$CADDY_SHA256  /caddy.tar.gz" | sha256sum -c -' deploy/hosted/Dockerfile || bad "deploy/hosted/Dockerfile must check Caddy's archive against CADDY_SHA256"
+# shellcheck disable=SC2016
+grep -qF 'echo "$SHA256  /blockula.tar.gz" | sha256sum -c -' deploy/hosted/Dockerfile || bad "deploy/hosted/Dockerfile must check the release archive against SHA256"
+# The image's build has that Caddy read the Caddyfile it ships.
+grep -qF 'caddy adapt --config /etc/caddy/Caddyfile --adapter caddyfile' deploy/hosted/Dockerfile || bad "deploy/hosted/Dockerfile must have its Caddy read the Caddyfile at build time (caddy adapt)"
+# scripts/install-caddy.sh (the same archive, for checks) takes both from the Dockerfile.
+grep -qF "sed -nE 's/^ARG CADDY_SHA256=//p' deploy/hosted/Dockerfile" scripts/install-caddy.sh || bad "scripts/install-caddy.sh must take Caddy's sha256 from deploy/hosted/Dockerfile"
+# shellcheck disable=SC2016
+grep -qF '[ "$got" = "$SHA256" ] ||' scripts/install-caddy.sh || bad "scripts/install-caddy.sh must check the archive against that sha256"
+while IFS= read -r hit; do
+  bad "Caddy fetched or built another way than deploy/hosted/Dockerfile's pinned archive (scripts/install-caddy.sh for checks): $hit"
+done < <(grep -nE 'caddyserver|xcaddy|install[^#]* caddy( |$)' "${workflows[@]}" deploy/*.sh deploy/Dockerfile deploy/bots/Dockerfile scripts/*.sh /dev/null | grep -vE '^scripts/(check-pins|install-caddy)\.sh:' || true)
 
 # --locked on every cargo build/test/clippy/run/install in CI, scripts and the image.
 while IFS= read -r hit; do
@@ -120,5 +146,5 @@ done < <( {
   awk '/^\[dependencies\./{n=$0; sub(/^\[dependencies\./, "", n); sub(/\].*/, "", n)} /^version *= *"=/{ if (n) print n } /^\[/ && !/^\[dependencies\./{n=""}' node/vendor/commonware-stream/Cargo.toml
 } | grep -vx 'blockula-ghost' | sort -u)
 
-[ $fail = 0 ] && echo "✓ pins: actions by SHA, images by digest, rust $channel everywhere, cargo --locked, no features in what ships, exact crate pins in their own Dependabot group"
+[ $fail = 0 ] && echo "✓ pins: actions by SHA, images by digest, Caddy $caddy_version by sha256, rust $channel everywhere, cargo --locked, no features in what ships, exact crate pins in their own Dependabot group"
 exit $fail

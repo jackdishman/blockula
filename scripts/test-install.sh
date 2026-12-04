@@ -195,6 +195,76 @@ run "built-in key id other than BLOCKULA_RELEASE_KEY_ID: refused" refuses "isn't
 run "built-in key id equal to BLOCKULA_RELEASE_KEY_ID: installs" installs "from BLOCKULA_RELEASE_KEY_ID" BLOCKULA_RELEASE_KEY_ID="$KEY" "$WITH_VERIFIER"
 script=$T/install-no-key.sh
 
+# Revoked release keys (BLOCKULA_REVOKED_KEY_IDS, from a channel GitHub doesn't control): the key
+# id an install would trust, given or built in, is refused before anything is downloaded.
+sig "$T/release" good
+run "revoked key id given: refused" refuses "Release key $KEY (from BLOCKULA_RELEASE_KEY_ID) is revoked" BLOCKULA_RELEASE_KEY_ID="$KEY" BLOCKULA_REVOKED_KEY_IDS="$KEY" "$WITH_VERIFIER"
+run "revoked key id among several (commas, spaces, upper case): refused" refuses "is revoked" BLOCKULA_RELEASE_KEY_ID="$KEY" \
+  BLOCKULA_REVOKED_KEY_IDS="$OTHER_KEY, $(printf %s "$KEY" | tr a-f A-F) $OTHER_KEY" "$WITH_VERIFIER"
+run "revoked key id, a mirror that isn't there: refused before any download" refuses "is revoked" BLOCKULA_RELEASE_KEY_ID="$KEY" BLOCKULA_REVOKED_KEY_IDS="$KEY" BLOCKULA_RELEASE_URL="file://$T/nowhere"
+run "another key id revoked: installs" installs "release signature" BLOCKULA_RELEASE_KEY_ID="$KEY" BLOCKULA_REVOKED_KEY_IDS="$OTHER_KEY" "$WITH_VERIFIER"
+run "an empty revoked list: installs" installs "release signature" BLOCKULA_RELEASE_KEY_ID="$KEY" BLOCKULA_REVOKED_KEY_IDS=" , " "$WITH_VERIFIER"
+run "a malformed revoked key id: refused" refuses "64 hex characters" BLOCKULA_RELEASE_KEY_ID="$KEY" BLOCKULA_REVOKED_KEY_IDS="${KEY%??}" "$WITH_VERIFIER"
+run "a revoked key id that isn't hex: refused" refuses "64 hex characters" BLOCKULA_RELEASE_KEY_ID="$KEY" BLOCKULA_REVOKED_KEY_IDS="revoked" "$WITH_VERIFIER"
+run "no key id, a revoked list: nothing to refuse" installs "Verified: build provenance" BLOCKULA_REVOKED_KEY_IDS="$KEY"
+# Nothing in the list is a file name pattern: in a directory holding a file named like the key
+# id, "*" is a malformed id, not that file's name.
+mkdir -p "$T/glob" && : > "$T/glob/$KEY" && cd "$T/glob"
+run "a revoked list of '*' beside a file named like the key id: malformed, not expanded" refuses "64 hex characters" BLOCKULA_RELEASE_KEY_ID="$KEY" BLOCKULA_REVOKED_KEY_IDS="*" "$WITH_VERIFIER"
+run "a revoked list of 64 '?' beside that file: malformed, not expanded" refuses "64 hex characters" BLOCKULA_RELEASE_KEY_ID="$KEY" BLOCKULA_REVOKED_KEY_IDS="$OTHER_KEY,$(printf '?%.0s' $(seq 64))" "$WITH_VERIFIER"
+run "a revoked list of '[a-f0-9]*': malformed, not expanded" refuses "64 hex characters" BLOCKULA_RELEASE_KEY_ID="$KEY" BLOCKULA_REVOKED_KEY_IDS="[a-f0-9]*" "$WITH_VERIFIER"
+cd "$OLDPWD"
+run "a revoked list on several lines, with tabs: refused" refuses "is revoked (BLOCKULA_REVOKED_KEY_IDS)" BLOCKULA_RELEASE_KEY_ID="$KEY" BLOCKULA_REVOKED_KEY_IDS="$(printf '%s\n\t%s\r\n' "$OTHER_KEY" "$KEY")" "$WITH_VERIFIER"
+
+# The revocations recorded on this machine (`blockula release pin --revocation`:
+# ~/.blockula/revoked-release-keys, or BLOCKULA_HOME's), read by install.sh itself: no blockula is
+# on PATH in these cases (the old binary is gone), so nothing else would refuse the key.
+REVOKED_HOME=${T:?}/revoked-home
+# revoked_file DIR MODE LINE…: DIR/revoked-release-keys holding the lines.
+revoked_file() {
+  local dir=$1 mode=$2; shift 2
+  mkdir -p "$dir" && rm -f "$dir/revoked-release-keys"
+  printf '%s\n' "$@" > "$dir/revoked-release-keys" && chmod "$mode" "$dir/revoked-release-keys"
+}
+revoked_file "$T/home/.blockula" 600 "$OTHER_KEY" "$KEY"
+run "key id in ~/.blockula/revoked-release-keys, no blockula on PATH: refused" refuses "Release key $KEY (from BLOCKULA_RELEASE_KEY_ID) is revoked (recorded in $T/home/.blockula/revoked-release-keys)" BLOCKULA_RELEASE_KEY_ID="$KEY"
+run "…and before any download (a mirror that isn't there)" refuses "is revoked (recorded in" BLOCKULA_RELEASE_KEY_ID="$KEY" BLOCKULA_RELEASE_URL="file://$T/nowhere"
+run "…and with a verifier installed" refuses "is revoked (recorded in" BLOCKULA_RELEASE_KEY_ID="$KEY" "$WITH_VERIFIER"
+mkdir -p "$T/empty-home"
+run "BLOCKULA_HOME is where the list is: ~/.blockula's isn't read" installs "release signature" BLOCKULA_RELEASE_KEY_ID="$KEY" BLOCKULA_HOME="$T/empty-home" "$WITH_VERIFIER"
+rm -rf "${T:?}/home"
+revoked_file "$REVOKED_HOME" 600 "$KEY"
+run "key id in BLOCKULA_HOME's revoked-release-keys, no blockula on PATH: refused" refuses "is revoked (recorded in $REVOKED_HOME/revoked-release-keys)" BLOCKULA_RELEASE_KEY_ID="$KEY" BLOCKULA_HOME="$REVOKED_HOME"
+run "no key id, a recorded revocation: nothing to refuse" installs "Verified: build provenance" BLOCKULA_HOME="$REVOKED_HOME"
+script=$T/install-with-key.sh
+run "built-in key id in BLOCKULA_HOME's revoked-release-keys, no blockula on PATH: refused (no loud-warning install)" refuses "Release key $KEY (built into this script) is revoked (recorded in" BLOCKULA_HOME="$REVOKED_HOME"
+run "…and before any download" refuses "is revoked (recorded in" BLOCKULA_HOME="$REVOKED_HOME" BLOCKULA_RELEASE_URL="file://$T/nowhere"
+script=$T/install-no-key.sh
+printf '\n  %s  \r\n\n%s' "$OTHER_KEY" "$KEY" > "$REVOKED_HOME/revoked-release-keys"
+run "the list with blank lines, CRLF, padding and no last newline: refused" refuses "is revoked (recorded in" BLOCKULA_RELEASE_KEY_ID="$KEY" BLOCKULA_HOME="$REVOKED_HOME"
+revoked_file "$REVOKED_HOME" 600 "$OTHER_KEY"
+run "another key id recorded as revoked: installs" installs "release signature" BLOCKULA_RELEASE_KEY_ID="$KEY" BLOCKULA_HOME="$REVOKED_HOME" "$WITH_VERIFIER"
+revoked_file "$REVOKED_HOME" 644 "$OTHER_KEY"
+run "the list readable by others: installs" installs "release signature" BLOCKULA_RELEASE_KEY_ID="$KEY" BLOCKULA_HOME="$REVOKED_HOME" "$WITH_VERIFIER"
+for mode in 660 606 622; do
+  revoked_file "$REVOKED_HOME" $mode "$OTHER_KEY"
+  run "the list writable by others (mode $mode): refused" refuses "is writable by others" BLOCKULA_RELEASE_KEY_ID="$KEY" BLOCKULA_HOME="$REVOKED_HOME" "$WITH_VERIFIER"
+done
+for junk in "not a key id" "${KEY%??}" "$(printf %s "$KEY" | tr a-f A-F)" "$KEY $OTHER_KEY" "*"; do
+  revoked_file "$REVOKED_HOME" 600 "$OTHER_KEY" "$junk"
+  run "the list holds '$(printf %.12s "$junk")…': refused, never ignored" refuses "isn't a list of revoked release key ids" BLOCKULA_RELEASE_KEY_ID="$KEY" BLOCKULA_HOME="$REVOKED_HOME" "$WITH_VERIFIER"
+done
+rm -f "$REVOKED_HOME/revoked-release-keys" && mkdir "$REVOKED_HOME/revoked-release-keys"
+run "the list is a directory: refused" refuses "Can't read" BLOCKULA_RELEASE_KEY_ID="$KEY" BLOCKULA_HOME="$REVOKED_HOME" "$WITH_VERIFIER"
+rmdir "$REVOKED_HOME/revoked-release-keys" && ln -s "$T/nowhere" "$REVOKED_HOME/revoked-release-keys"
+run "the list is a dangling link: refused" refuses "Can't read" BLOCKULA_RELEASE_KEY_ID="$KEY" BLOCKULA_HOME="$REVOKED_HOME" "$WITH_VERIFIER"
+rm -rf "$REVOKED_HOME"
+script=$T/install-with-key.sh
+run "built-in key id revoked: refused" refuses "Release key $KEY (built into this script) is revoked" BLOCKULA_REVOKED_KEY_IDS="$KEY" "$WITH_VERIFIER"
+run "built-in key id revoked, no verifier: refused (no loud-warning install)" refuses "is revoked" BLOCKULA_REVOKED_KEY_IDS="$KEY"
+run "built-in key id, another one revoked: installs" installs "built into this script" BLOCKULA_REVOKED_KEY_IDS="$OTHER_KEY" "$WITH_VERIFIER"
+script=$T/install-no-key.sh
+
 # A tampered archive.
 sig "$T/release" none
 { echo "# blockula-release v9.9.9"; echo "00$(head -c 62 /dev/zero | tr '\0' 0)  blockula-$target.tar.gz"; } > "$T/release/checksums.txt"

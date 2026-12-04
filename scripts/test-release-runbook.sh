@@ -36,7 +36,7 @@ fail() { echo "✗ $*" >&2; exit 1; }
 ok() { pass=$((pass + 1)); echo "✓ $1"; }
 
 # ---- the blocks ----
-EXPECTED="first-install offline-fetch offline-unpack patch-install rotation upgrade validator-genesis"
+EXPECTED="first-install offline-fetch offline-unpack patch-install revocation rotation upgrade validator-genesis"
 names=$(sed -n 's/^<!-- runbook-test: \([a-z-]*\) -->$/\1/p' "$DOC" | sort | tr '\n' ' ' | sed 's/ $//')
 [ "$names" = "$EXPECTED" ] || fail "$DOC marks the blocks '$names', expected '$EXPECTED' (a runbook lost its test marker, or a new one needs a case here)"
 # block NAME: the fenced block right after NAME's marker.
@@ -360,5 +360,68 @@ expect upgrade "installed blockula 9.9.12" "a release signed by the new key, aft
 OLDKEY=$T/oldkey && release "$OLDKEY" v9.9.12 "$T/release-key.json"
 machine 9.9.10 && echo "$NK" > "$T/home/.blockula/release-key-id" && MIRROR=$OLDKEY
 expect upgrade refused "a release signed by the old key, after the rotation"
+
+# ---- a compromised release key: record its revocation, re-pin by hand ----
+# The operator has revocation.txt and its signature from the operators' channel, and the new key
+# id NK from there too. The block records the revocation (only one the revoked key itself signed),
+# removes the pin and pins NK.
+PIN=$T/home/.blockula/release-key-id
+REVOKED=$T/home/.blockula/revoked-release-keys
+printf '# blockula-release-key-revocation\nrevoked %s\n' "$K" > "$T/revocation.txt"
+rm -rf "$T/stmt" && mkdir -p "$T/stmt" && cp "$T/revocation.txt" "$T/stmt/" && WORKFILES=$T/stmt
+# A statement anyone could write: K's revocation, signed by another key.
+"$BIN" release sign --key "$T/attacker-key.json" "$T/revocation.txt" > "$T/stmt/revocation.txt.sig" 2> /dev/null
+machine 9.9.10
+expect revocation refused "a revocation of the pinned key signed by another key"
+grep -qF "nothing is recorded" "$T/out" || fail "refused for another reason: $(cat "$T/out")"
+[ "$(cat "$PIN")" = "$K" ] && [ ! -e "$REVOKED" ] || fail "a refused revocation changed the pin or recorded a key"
+# Without its subshell the block goes on to remove the pin: it fails open, so this test is real.
+paste revocation unchained
+[ ! -e "$PIN" ] || fail "revocation without its subshell: expected the pin to be removed after the failed check. Output: $(cat "$T/out")"
+ok "revocation without '( set -euo pipefail … )', a forged statement: fails open (the pin is removed), so this test catches it"
+# A rotation statement K signed isn't a revocation of K (nor the other way round).
+printf '# blockula-release-key-rotation\nold %s\nnew %s\n' "$K" "$NK" > "$T/stmt/revocation.txt"
+"$BIN" release sign --key "$T/release-key.json" "$T/stmt/revocation.txt" > "$T/stmt/revocation.txt.sig" 2> /dev/null
+machine 9.9.10
+expect revocation refused "a rotation statement passed as a revocation"
+[ "$(cat "$PIN")" = "$K" ] && [ ! -e "$REVOKED" ] || fail "a rotation statement was recorded as a revocation"
+cp "$T/revocation.txt" "$T/stmt/rotation.txt" && "$BIN" release sign --key "$T/release-key.json" "$T/stmt/rotation.txt" > "$T/stmt/rotation.txt.sig" 2> /dev/null
+machine 9.9.10
+expect rotation refused "a revocation statement passed as a rotation"
+[ "$(cat "$PIN")" = "$K" ] || fail "a revocation statement moved the pin"
+rm "$T/stmt/rotation.txt" "$T/stmt/rotation.txt.sig"
+# The genuine statement: recorded, and the pin is NK.
+cp "$T/revocation.txt" "$T/stmt/revocation.txt"
+"$BIN" release sign --key "$T/release-key.json" "$T/revocation.txt" > "$T/stmt/revocation.txt.sig" 2> /dev/null
+machine 9.9.10
+expect revocation "installed blockula 9.9.10" "the pinned key's revocation, signed by it, and the new key id"
+[ "$(cat "$PIN")" = "$NK" ] || fail "the block didn't pin the new key"
+[ "$(cat "$REVOKED")" = "$K" ] || fail "the block didn't record the revoked key"
+ok "revocation: the revoked key is recorded and the new key pinned by hand"
+if command -v zsh > /dev/null; then
+  machine 9.9.10
+  PASTE_SHELL="zsh -f" expect revocation "installed blockula 9.9.10" "pasted into zsh"
+fi
+WORKFILES=
+# After it: the new key's release upgrades; the revoked key's doesn't, re-pinned or not, and a
+# rotation statement the revoked key signed moves nothing.
+repinned() { machine 9.9.10 && echo "$NK" > "$PIN" && echo "$K" > "$REVOKED" && chmod 600 "$REVOKED"; }
+TAG=v9.9.12
+repinned && MIRROR=$ROTATED
+expect upgrade "installed blockula 9.9.12" "a release signed by the new key, after the revocation"
+repinned && MIRROR=$OLDKEY
+expect upgrade refused "a release signed by the revoked key, after the re-pin"
+machine 9.9.10 && echo "$K" > "$REVOKED" && chmod 600 "$REVOKED" && MIRROR=$OLDKEY
+expect upgrade refused "a release signed by the revoked key, on a host that recorded the revocation and hasn't re-pinned"
+grep -qF "the release key $K pinned in" "$T/out" && grep -qF "is revoked" "$T/out" && grep -qF "GitHub doesn't control" "$T/out" || fail "refused for another reason: $(cat "$T/out")"
+machine 9.9.10 && echo "$K" > "$REVOKED" && chmod 600 "$REVOKED" && MIRROR=$ROTATED
+expect upgrade refused "a release signed by the new key, before the operator re-pinned"
+printf '# blockula-release-key-rotation\nold %s\nnew %s\n' "$K" "$AK" > "$T/stmt/rotation.txt"
+"$BIN" release sign --key "$T/release-key.json" "$T/stmt/rotation.txt" > "$T/stmt/rotation.txt.sig" 2> /dev/null
+GOOD_NK=$NK && NK=$AK && WORKFILES=$T/stmt
+machine 9.9.10 && echo "$K" > "$REVOKED" && chmod 600 "$REVOKED"
+expect rotation refused "a rotation statement signed by the revoked key (to a thief's key)"
+[ "$(cat "$PIN")" = "$K" ] || fail "a revoked key's rotation statement moved the pin"
+NK=$GOOD_NK && WORKFILES=
 
 echo "✓ release runbook: $pass cases"

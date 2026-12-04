@@ -25,6 +25,25 @@
 # or space-separated, the pulse doesn't count as people, e.g. the playground's house bots; needs a
 # release that has the flag).
 #
+# TLS in the machine (deploy/host-chain.sh, docs/PQ-TRANSPORT.md "Public RPC"): TLS_PROXY=caddy
+# runs Caddy beside the node, as the same unprivileged user, to terminate HTTPS with
+# X25519MLKEM768 first on TLS_INTERNAL_PORT (8443, which Fly's port 443 is passed through to) and
+# hand requests to the node's plain HTTP port on loopback. It needs TLS_DOMAIN (the host name the
+# certificate is for) and TLS_ACME_EMAIL (the Let's Encrypt account's contact), and refuses to
+# start without them. Certificates live in TLS_STORAGE ($data/caddy, mode 700, on the volume so a
+# restart doesn't ask for new ones); TLS_CADDYFILE (/etc/caddy/Caddyfile) and CADDY (caddy) name
+# the configuration and the binary. Caddy is never the machine's health: it starts once the node
+# is about to, a Caddy that exits is started again (after TLS_RESTART_SECS, 2, doubling to a
+# minute) without touching the node, an image without Caddy or its Caddyfile runs the node alone
+# and says so, and the node's exit code and the stay-down rule below are what they are without it.
+# Stopping the machine stops both, at the same moment, and this script exits only once Caddy has:
+# it's process 1 in the machine, and whatever still runs when it exits is killed where it stands
+# (Caddy possibly mid-write in its certificate store). A Caddy that hasn't gone TLS_STOP_SECS (10)
+# after it was told to is killed, so it can't hold the node's exit code (and the restart that
+# follows a crash) back for longer. Unset, or "fly" (host-chain.sh's name for Fly's edge
+# terminating TLS: the way back from Caddy), nothing here runs (deploy/host-validator.sh,
+# deploy/launch.sh).
+#
 # Joining after the weak-subjectivity period (relaunch problem 1): a full node with an empty home
 # refuses to sync from a root older than the period (OPERATIONS.md "Weak subjectivity"), and a
 # testnet's genesis is older than that within days. So an empty rpc home takes its checkpoint
@@ -88,17 +107,145 @@ put() { # mode src dst
   if [ -n "$root" ]; then install -o blockula -g blockula -m "$1" "$2" "$3"; else install -m "$1" "$2" "$3"; fi
 }
 
-# Runs the node as a child (signals forwarded), and stays down after a deliberate stop.
-run_node() {
+# TLS_PROXY: "caddy", or nothing ("fly" is nothing too: Fly's edge terminates TLS, and an
+# operator who sets it on the machine to get back from Caddy must find the node starting).
+# Settled before anything is written, so a machine that's misconfigured refuses at once.
+tls=""
+case "${TLS_PROXY:-}" in
+  "" | 0 | false | off | fly) ;;
+  caddy)
+    [ -n "${TLS_DOMAIN:-}" ] || { echo "refusing to start: TLS_PROXY=caddy needs TLS_DOMAIN (the host name its certificate is for)" >&2; exit 1; }
+    [ -n "${TLS_ACME_EMAIL:-}" ] || { echo "refusing to start: TLS_PROXY=caddy needs TLS_ACME_EMAIL (the Let's Encrypt account's contact)" >&2; exit 1; }
+    # Both go into Caddy's configuration as they are: one host name, one address, nothing else.
+    case "$TLS_DOMAIN" in
+      *[!A-Za-z0-9.-]* | .* | *. | -* | *..*) echo "refusing to start: TLS_DOMAIN must be one host name, like chain.example.org, got $TLS_DOMAIN" >&2; exit 1 ;;
+    esac
+    case "$TLS_ACME_EMAIL" in
+      *[!A-Za-z0-9@._+-]* | *@*@* | @* | *@) echo "refusing to start: TLS_ACME_EMAIL must be one plain email address, got $TLS_ACME_EMAIL" >&2; exit 1 ;;
+      *@*) ;;
+      *) echo "refusing to start: TLS_ACME_EMAIL must be one plain email address, got $TLS_ACME_EMAIL" >&2; exit 1 ;;
+    esac
+    # A port Caddy can listen on as the unprivileged user: 1024 to 65535.
+    case "${TLS_INTERNAL_PORT:=8443}" in
+      *[!0-9]* | "" | 0* | ??????*) echo "refusing to start: TLS_INTERNAL_PORT must be a port from 1024 to 65535, got $TLS_INTERNAL_PORT" >&2; exit 1 ;;
+    esac
+    { [ "$TLS_INTERNAL_PORT" -ge 1024 ] && [ "$TLS_INTERNAL_PORT" -le 65535 ]; } || { echo "refusing to start: TLS_INTERNAL_PORT must be a port from 1024 to 65535, got $TLS_INTERNAL_PORT" >&2; exit 1; }
+    # Whole seconds, at least 1: 0 would start a failing Caddy again without a pause, forever.
+    for secs in "${TLS_RESTART_SECS:=2}" "${TLS_STOP_SECS:=10}"; do
+      case "$secs" in
+        *[!0-9]* | "" | 0* | ????*) echo "refusing to start: TLS_RESTART_SECS and TLS_STOP_SECS must be whole seconds from 1 to 999, got $secs" >&2; exit 1 ;;
+      esac
+    done
+    tls=1
+    ;;
+  *) echo "TLS_PROXY must be caddy, fly or empty, got $TLS_PROXY" >&2; exit 1 ;;
+esac
+caddy_pid=""
+# Starts Caddy in front of the node's HTTP port $1, and keeps it running. Called once the node is
+# about to start (the validator key's variable is gone by then). Nothing here can stop the node:
+# what's missing is reported and the node runs without TLS.
+start_caddy() {
+  [ -n "$tls" ] || return 0
+  caddy=${CADDY:-caddy}
+  caddyfile=${TLS_CADDYFILE:-/etc/caddy/Caddyfile}
+  TLS_STORAGE=${TLS_STORAGE:-$data/caddy}
+  command -v "$caddy" >/dev/null 2>&1 || { echo "⚠️  TLS_PROXY=caddy, but this image has no $caddy: running the node without TLS on $TLS_INTERNAL_PORT" >&2; return 0; }
+  [ -f "$caddyfile" ] || { echo "⚠️  TLS_PROXY=caddy, but $caddyfile is missing: running the node without TLS on $TLS_INTERNAL_PORT" >&2; return 0; }
+  mkhome "$TLS_STORAGE" || { echo "⚠️  can't make $TLS_STORAGE: running the node without TLS on $TLS_INTERNAL_PORT" >&2; return 0; }
+  # The node listens on every address unless BIND names one; Caddy reaches it on loopback.
+  case "$bind" in
+    :: | 0.0.0.0) TLS_UPSTREAM=127.0.0.1:$1 ;;
+    *:*) TLS_UPSTREAM="[$bind]:$1" ;;
+    *) TLS_UPSTREAM=$bind:$1 ;;
+  esac
+  echo "🔒 caddy: HTTPS for $TLS_DOMAIN on :$TLS_INTERNAL_PORT (X25519MLKEM768 first), to the node at $TLS_UPSTREAM" >&2
+  (
+    # What the Caddyfile reads, exported here and not above: the node's environment is the
+    # machine's, with nothing of Caddy's added.
+    export TLS_DOMAIN TLS_ACME_EMAIL TLS_INTERNAL_PORT TLS_STORAGE TLS_UPSTREAM
+    # Caddy (or the pause before its next start) runs as this subshell's child, so a signal is
+    # handled here at once. On a stop the child is told, and this subshell exits only when the
+    # child has: whoever waits for it (stop_caddy) then knows Caddy is gone. Caddy closes its
+    # connections within its grace_period (3 s); one still there after TLS_STOP_SECS is killed
+    # by the watchdog, which USR1 calls off (a signal nothing here ignores).
+    child=""
+    stop() {
+      trap '' INT TERM
+      [ -n "$child" ] || exit 0
+      kill -TERM "$child" 2>/dev/null || true
+      (
+        nap=""
+        trap '[ -z "$nap" ] || kill "$nap" 2>/dev/null || true; exit 0' USR1
+        sleep "$TLS_STOP_SECS" &
+        nap=$!
+        wait "$nap" || true
+        kill -KILL "$child" 2>/dev/null || true
+      ) &
+      watchdog=$!
+      wait "$child" 2>/dev/null || true
+      kill -USR1 "$watchdog" 2>/dev/null || true
+      wait "$watchdog" 2>/dev/null || true
+      exit 0
+    }
+    trap stop INT TERM
+    delay=$TLS_RESTART_SECS
+    while :; do
+      started=$(date +%s)
+      if [ -n "$root" ]; then
+        HOME=$TLS_STORAGE setpriv --reuid=blockula --regid=blockula --init-groups "$caddy" run --config "$caddyfile" --adapter caddyfile &
+      else
+        HOME=$TLS_STORAGE "$caddy" run --config "$caddyfile" --adapter caddyfile &
+      fi
+      child=$!
+      code=0
+      wait "$child" || code=$?
+      child=""
+      # One that ran a while starts again promptly; one that keeps failing is tried less often.
+      [ $(($(date +%s) - started)) -lt 60 ] || delay=$TLS_RESTART_SECS
+      echo "caddy exited $code: starting it again in ${delay}s (the node isn't affected)" >&2
+      # The pause is the child meanwhile, so a stop ends it too (nothing is left sleeping).
+      sleep "$delay" &
+      child=$!
+      wait "$child" || true
+      child=""
+      delay=$((delay * 2))
+      [ "$delay" -le 60 ] || delay=60
+    done
+  ) &
+  caddy_pid=$!
+}
+# Tells Caddy to stop without waiting for it: from a signal's trap, where the node is told at the
+# same moment and is the one waited for.
+signal_caddy() {
+  [ -z "$caddy_pid" ] || kill -TERM "$caddy_pid" 2>/dev/null || true
+}
+# Stops Caddy and returns once it's gone (at most TLS_STOP_SECS later, see start_caddy). Always
+# called before this script exits: it's process 1, and its exit kills whatever is left.
+stop_caddy() {
+  [ -n "$caddy_pid" ] || return 0
+  kill -TERM "$caddy_pid" 2>/dev/null || true
+  # `wait` returns early when a trapped signal arrives: wait until the subshell is really gone.
+  while kill -0 "$caddy_pid" 2>/dev/null; do wait "$caddy_pid" 2>/dev/null || true; done
+  caddy_pid=""
+}
+
+# Runs "$@" as a child with signals forwarded (to Caddy too, when it runs), and waits for it:
+# its exit code is in $code.
+supervise() {
   # Started directly (not through a function), so $! is the node itself and signals reach it.
   if [ -n "$root" ]; then setpriv --reuid=blockula --regid=blockula --init-groups "$@" & else "$@" & fi
   pid=$!
-  trap 'kill -INT "$pid" 2>/dev/null || true' INT
-  trap 'kill -TERM "$pid" 2>/dev/null || true' TERM
+  trap 'kill -INT "$pid" 2>/dev/null || true; signal_caddy' INT
+  trap 'kill -TERM "$pid" 2>/dev/null || true; signal_caddy' TERM
   code=0
   wait "$pid" || code=$?
   # `wait` returns early (above 128) when a trapped signal arrives: wait for the node itself.
   while kill -0 "$pid" 2>/dev/null; do code=0; wait "$pid" || code=$?; done
+}
+
+# Runs the node as a child (signals forwarded), and stays down after a deliberate stop.
+run_node() {
+  supervise "$@"
   case "$code" in
     10|11|12|13)
       case "$code" in
@@ -109,10 +256,20 @@ run_node() {
       esac
       echo "blockula exited $code: staying down, $why" >&2
       # Idle until the machine is stopped or restarted (the node is down; nothing to forward).
-      trap 'exit 0' INT TERM
+      trap 'stop_caddy; exit 0' INT TERM
       while :; do sleep 3600 & wait $!; done
       ;;
   esac
+  stop_caddy
+  exit "$code"
+}
+# The public node: it replaces this script, as it always has. With Caddy beside it, it's a child
+# instead (so stopping it stops Caddy), and its exit code is passed on all the same.
+run_rpc() {
+  [ -n "$tls" ] || as_node "$@"
+  start_caddy "$port"
+  supervise "$@"
+  stop_caddy
   exit "$code"
 }
 
@@ -150,6 +307,7 @@ case "${ROLE:-}" in
     fi
     # The node never sees the secret, whether or not it was used.
     unset VALIDATOR_KEY_B64
+    start_caddy "${HTTP_PORT:-7070}"
     run_node "$bin" run --home "$home" ${HTTP_PORT:+--port "$HTTP_PORT"} "$@"
     ;;
   rpc)
@@ -157,7 +315,7 @@ case "${ROLE:-}" in
     home=$data/full
     port=${HTTP_PORT:-7171}
     if [ -f "$home/join.json" ]; then
-      as_node "$bin" run --home "$home" --port "$port" "$@"
+      run_rpc "$bin" run --home "$home" --port "$port" "$@"
     fi
     mkhome "$home"
     cp=${CHECKPOINT:-}
@@ -178,7 +336,7 @@ case "${ROLE:-}" in
         echo "⚠️  no checkpoint from PEER_HTTP ($PEER_HTTP): joining from the genesis alone (refused if the chain is older than the weak-subjectivity period)" >&2
       fi
     fi
-    as_node "$bin" join --genesis "$etc/genesis.json" ${GENESIS_HASH:+--genesis-hash "$GENESIS_HASH"} ${cp:+--checkpoint "$cp"} --home "$home" --port "$port" "$@"
+    run_rpc "$bin" join --genesis "$etc/genesis.json" ${GENESIS_HASH:+--genesis-hash "$GENESIS_HASH"} ${cp:+--checkpoint "$cp"} --home "$home" --port "$port" "$@"
     ;;
   *) echo "set ROLE=validator or ROLE=rpc" >&2; exit 1 ;;
 esac

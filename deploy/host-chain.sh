@@ -1,16 +1,24 @@
 #!/usr/bin/env bash
 # Hosts one small chain on Fly.io: a single validator that also serves the chain's explorer and
 # passkey wallet over HTTPS at a domain of your own, and takes outside validators on its p2p port.
+# HTTPS is terminated in the machine by Caddy, which offers the hybrid post-quantum key exchange
+# X25519MLKEM768 first and classical X25519 to clients without it (docs/PQ-TRANSPORT.md).
 # It's how blockula.app's demo chain runs (Blockula, at https://demo.blockula.app), and the way to
 # host a chain for another project: one app, one machine, one volume, about $5 a month.
 #
 #   NAME=Blockula TOKEN=FANG CHAIN_ID=blockula-demo DOMAIN=demo.blockula.app \
-#     DESCRIPTION="Blockula's demo chain." deploy/host-chain.sh
+#     TLS_ACME_EMAIL=ops@example.org DESCRIPTION="Blockula's demo chain." deploy/host-chain.sh
 #
 # Re-run it to upgrade the node (a newer VERSION) or apply a changed setting: it never makes a
 # second genesis or key for a chain id. Settings (env):
 #
 #   NAME, TOKEN, CHAIN_ID, DOMAIN   required. The chain id is never reused: a new chain takes a new one
+#   TLS_ACME_EMAIL                  required (unless TLS_PROXY=fly): the contact address of the
+#                                   Let's Encrypt account Caddy gets DOMAIN's certificate with
+#   TLS_PROXY                       who terminates HTTPS on 443. caddy (the default): Caddy in the
+#                                   machine, which Fly passes 443 through to. fly: Fly's edge, as
+#                                   before Caddy (classical key exchange only), and the way back
+#                                   if Caddy's HTTPS fails: re-run with TLS_PROXY=fly
 #   DESCRIPTION                     one sentence (shown by wallets and the explorer)
 #   VERSION                         the release to run (default: the latest)
 #   APP                             Fly app (default: blockula-<chain id>)
@@ -38,14 +46,27 @@
 #      doesn't carry), stages the key as the secret VALIDATOR_KEY_B64 and deploys;
 #   4. once the node answers for the genesis, deletes the secret (the key now lives on the volume
 #      only: deploy/entrypoint.sh refuses to seed a second volume, so a clone can't double-sign);
-#   5. asks Fly for DOMAIN's certificate and prints the DNS records to add and the chain directory
-#      listing (chains/<chain id>.json).
+#   5. asks Fly for DOMAIN's certificate (the one TLS_PROXY=fly serves; Caddy gets its own from
+#      Let's Encrypt once DNS points here, over TLS-ALPN-01 on 443, and keeps it on the volume) and
+#      prints the DNS records to add and the chain directory listing (chains/<chain id>.json).
+#      On a chain's first deploy Caddy starts before those records exist, so its first tries at a
+#      certificate fail and it waits longer before each next one: once DNS answers, restarting the
+#      machine makes it try at once (deploy/README.md).
+#
+# The machine's only health check is the node's /api/status on 7070, whoever terminates TLS: a
+# Caddy or certificate failure never restarts the validator. After a deploy,
+# deploy/verify-pq-tls.sh DOMAIN checks the key exchange and that the old paths still answer.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/.." && pwd)
 die() { echo "host-chain: $*" >&2; exit 1; }
+# shellcheck source=deploy/host-chain-config.sh
+source "$here/host-chain-config.sh"
 
 : "${NAME:?NAME is required}" "${TOKEN:?TOKEN is required}" "${CHAIN_ID:?CHAIN_ID is required}" "${DOMAIN:?DOMAIN is required}"
+# DOMAIN's shape, TLS_PROXY and, for Caddy, TLS_ACME_EMAIL: asked for before anything is fetched
+# or made.
+host_chain_tls_settings || die "nothing was changed"
 DESCRIPTION=${DESCRIPTION:-}
 APP=${APP:-blockula-$CHAIN_ID}
 ORG=${ORG:-personal}
@@ -57,7 +78,6 @@ HOSTED_DIR=${HOSTED_DIR:-$HOME/.config/blockula/hosted/$CHAIN_ID}
 REPO=jackdishman/blockula
 ARCHIVE=blockula-x86_64-unknown-linux-gnu.tar.gz
 for t in fly gh jq curl blockula; do command -v "$t" >/dev/null || die "needs $t"; done
-case "$DOMAIN" in *://* | */* | *:*) die "DOMAIN is a bare host name, like chain.example.org" ;; esac
 
 # 1. The release, verified.
 VERSION=${VERSION:-$(gh release view -R "$REPO" --json tagName -q .tagName)}
@@ -107,78 +127,14 @@ if [ ! -f "$HOSTED_DIR/key-on-volume" ]; then
     | fly secrets import -a "$APP" --stage >/dev/null
 fi
 
-peer_http_env=${PEER_HTTP:+"  PEER_HTTP = \"$PEER_HTTP\""}
-pulse_exclude_env=${PULSE_EXCLUDE:+"  PULSE_EXCLUDE = \"$PULSE_EXCLUDE\""}
-cat > "$work/fly.toml" <<TOML
-app = "$APP"
-primary_region = "$REGION"
-swap_size_mb = 512
-[build]
-  [build.args]
-    VERSION = "$VERSION"
-    SHA256 = "$SHA256"
-[env]
-  ROLE = "validator"
-  HTTP_PORT = "7070"
-  P2P_PRESET = "public-nat"
-  CLIENT_IP_HEADER = "fly-client-ip"
-  BLOCKULA_LOG = "warn,blockula=info"
-$peer_http_env
-$pulse_exclude_env
-[mounts]
-  source = "data"
-  destination = "/data"
-[[files]]
-  guest_path = "/etc/blockula/genesis.json"
-  local_path = "$HOSTED_DIR/genesis.json"
-# The explorer and wallet: HTTPS at the domain, and plain HTTP on 7070, the address the genesis
-# publishes for nodes that sync from this one.
-[[services]]
-  internal_port = 7070
-  protocol = "tcp"
-  auto_stop_machines = "off"
-  auto_start_machines = false
-  min_machines_running = 1
-  [[services.ports]]
-    port = 443
-    handlers = ["tls", "http"]
-  [[services.ports]]
-    port = 80
-    handlers = ["http"]
-    force_https = true
-  [[services.ports]]
-    port = 7070
-    handlers = ["http"]
-  [[services.http_checks]]
-    path = "/api/status"
-    interval = "30s"
-    timeout = "5s"
-    grace_period = "60s"
-[[services]]
-  internal_port = 30300
-  protocol = "tcp"
-  auto_stop_machines = "off"
-  auto_start_machines = false
-  min_machines_running = 1
-  [[services.ports]]
-    port = 30300
-[[restart]]
-  policy = "on-failure"
-  retries = 10
-[metrics]
-  port = 7070
-  path = "/metrics"
-[[vm]]
-  size = "shared-cpu-1x"
-  memory = "$VM_MEMORY"
-TOML
+host_chain_toml > "$work/fly.toml"
 
-# The image needs two files from the repo, so the build context is those two alone (never the
-# working tree: private material and fuzz findings stay on this machine).
+# The image needs three files from the repo, so the build context is those three alone (never
+# the working tree: private material and fuzz findings stay on this machine).
 ctx=$work/context
 install -d "$ctx/deploy/hosted"
 cp "$repo/deploy/entrypoint.sh" "$ctx/deploy/entrypoint.sh"
-cp "$here/hosted/Dockerfile" "$ctx/deploy/hosted/Dockerfile"
+cp "$here/hosted/Dockerfile" "$here/hosted/Caddyfile" "$ctx/deploy/hosted/"
 fly deploy "$ctx" -c "$work/fly.toml" --dockerfile "$ctx/deploy/hosted/Dockerfile" --ha=false --depot=false --yes
 
 # 4. The key leaves Fly's secrets once the node runs from the volume.
@@ -197,15 +153,31 @@ if [ -n "$first_boot" ]; then
 fi
 
 # 5. HTTPS at the domain, and what to tell DNS and the chain directory.
+# Fly's certificate is asked for either way: it's what TLS_PROXY=fly serves, so the way back from
+# Caddy needs no waiting. (Fly validates it over port 80, which stays Fly's.)
 fly certs show "$DOMAIN" -a "$APP" >/dev/null 2>&1 || fly certs add "$DOMAIN" -a "$APP" >/dev/null
+if [ "$TLS_PROXY" = caddy ]; then
+  cert_note="then Caddy gets its certificate from Let's Encrypt; check with deploy/verify-pq-tls.sh $DOMAIN"
+  dns_note="
+If these records are new, Caddy has already tried for its certificate without them, and waits
+longer before each next try (a minute at first, hours after many). Once DNS answers, HTTPS
+follows on its own; to have it at once, restart the machine (the validator restarts with it):
+  fly machine restart <machine id> -a $APP    # the id: fly machine list -a $APP
+Until then http://$DOMAIN:7070 answers. https://$APP.fly.dev doesn't, now or later: the
+certificate is $DOMAIN's alone.
+"
+else
+  cert_note="then Fly issues its certificate: fly certs check $DOMAIN -a $APP"
+  dns_note=""
+fi
 cat <<EOF
 
 🦇 $NAME runs at $url (genesis $GENESIS_HASH).
 
-DNS for $DOMAIN (then Fly issues its certificate: fly certs check $DOMAIN -a $APP):
+DNS for $DOMAIN ($cert_note):
   A     $DOMAIN  $IPV4
   AAAA  $DOMAIN  $IPV6
-
+$dns_note
 Its wallet: https://$DOMAIN/wallet/   Explorer: https://$DOMAIN/
 Their own node: blockula join --genesis https://$DOMAIN --genesis-hash $GENESIS_HASH
 

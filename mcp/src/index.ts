@@ -33,6 +33,9 @@
 //   BLOCKULA_REQUIRE_VERIFY=1   install_node needs provenance too (and refuses a checksum-only release)
 //   BLOCKULA_RELEASE_KEY_ID     the release signing key id to trust (until it's built in; it must
 //                       agree with the built-in one and with ~/.blockula/release-key-id, if pinned)
+//   BLOCKULA_REVOKED_KEY_IDS    release key ids you know are revoked (commas or spaces): install_node
+//                       refuses them, with the ones in ~/.blockula/revoked-release-keys
+//                       (`blockula release pin --revocation`)
 // The network never changes while the server runs (WAL-4): see network.ts. Spending caps: see
 // spend.ts (reserved before a tx is sent) and budget.ts (the caps, and what's refused before
 // signing). Chain text is untrusted: see untrusted.ts. When acting for a user's account via a
@@ -54,7 +57,7 @@ import { BLOCKULA_1, KNOWN_CLOCKS, KNOWN_GENESIS, KnownChains, clockFrom, comple
 import { WALLET_URLS, actingFor, checkCode, createWalletFile, ignoredNote, newWalletFile, readWalletFile, secretOf, setActingFor, writeWalletFile, type ActingFor, type WalletFile } from "./accounts.js";
 import { aboutBlocks, allowanceOf, amountArg, capsFrom, configError, dropsOf, keyOn, msFrom, preflight, spendableNow } from "./budget.js";
 import { AccountLocks, NonceTracker } from "./locks.js";
-import { PIN_FILE, REPO, RELEASE_KEY_ID, binPaths, checkBinaryVersion, fetchVerifiedRelease, latestTagFrom, pickNodeBinary, readReleasePin, releaseKeyIdFrom, type NodeBinary } from "./release.js";
+import { PIN_FILE, REPO, RELEASE_KEY_ID, REVOKED_FILE, binPaths, checkBinaryVersion, fetchVerifiedRelease, latestTagFrom, pickNodeBinary, readReleasePin, readRevokedReleaseKeys, refuseRevokedReleaseKey, releaseKeyIdFrom, type NodeBinary } from "./release.js";
 import { SignedTxs, onChain, type SignedTx } from "./signed.js";
 import { SpendLedger, chainKey } from "./spend.js";
 import { MULTISIG_NOTE, boundedTransfer, cliApprove, parseMultisig, paysAddress, pendingView, reviewUrl, sharedView, votedProposal, type Pending, type Shared } from "./multisig.js";
@@ -942,6 +945,8 @@ tool(
     // The operator's pin (written by `blockula release install`) binds this MCP too.
     const pinFile = join(HOME, PIN_FILE);
     const releaseKeyId = releaseKeyIdFrom(process.env.BLOCKULA_RELEASE_KEY_ID, RELEASE_KEY_ID, readReleasePin(pinFile), pinFile);
+    // A key revoked on this machine (`blockula release pin --revocation`, or BLOCKULA_REVOKED_KEY_IDS) is never trusted.
+    refuseRevokedReleaseKey(releaseKeyId, readRevokedReleaseKeys(join(HOME, REVOKED_FILE), process.env.BLOCKULA_REVOKED_KEY_IDS));
     // Every check is bound to one tag: GitHub redirects /releases/latest to /releases/tag/<tag>.
     const tag = version === "latest" ? latestTagFrom((await fetch(`https://github.com/${REPO}/releases/latest`, { method: "HEAD", redirect: "follow", signal: AbortSignal.timeout(60_000) })).url) : version;
     const base = `https://github.com/${REPO}/releases/download/${tag}`;

@@ -19,7 +19,7 @@ Some of what's below needs protocol v1 code that is still landing. Those parts a
 9. [Incident response](#incident-response) (including [programs: a fault, a stop and the pause](#programs-a-fault-a-stop-and-the-pause))
 10. [Runbooks](#runbooks) (one per alert)
 11. [Weak subjectivity](#weak-subjectivity): what a joining node trusts, and checkpoints in releases
-12. [Releases](#releases) (and [installing and upgrading](#installing-and-upgrading) one), [npm packages](#npm-packages) and [repository settings](#repository-settings-github)
+12. [Releases](#releases) (the [release key ceremony](#release-key-ceremony), [a lost or compromised release key](#if-the-release-key-is-lost-or-compromised), and [installing and upgrading](#installing-and-upgrading) a release), [npm packages](#npm-packages) and [repository settings](#repository-settings-github)
 13. [Monitoring](#monitoring)
 14. [Checklists](#checklists)
 
@@ -821,10 +821,10 @@ Every release is reproducible, carries SLSA build provenance, and is signed offl
 
 ### The release key
 
-- One ML-DSA-65 key, generated on the offline signing machine (set up as in step 4 above: the key and a verified `blockula`, nothing else) with `blockula keygen > release-key.json`. Its **key id** is the hex BLAKE3 of the public key: `blockula release keyid --key release-key.json`. The key doesn't exist yet; generate it this way from the start, never on a machine that has had a checkout or an npm tree.
-- Publish the key id in SECURITY.md, this file, `scripts/install.sh` (`BUILTIN_KEY_ID`), `node/src/release_cli.rs` (`BUILTIN_KEY_ID`, the key a fresh `blockula release install` trusts when nothing is pinned, and the only one it lets an operator pin by `--key-id`), `mcp/src/release.ts` (`RELEASE_KEY_ID`, the key the MCP's `install_node` requires), the website, the operators' channel and the project's social accounts, so a single compromised channel can't swap it. A test (`built_in_key_id_matches_install_sh`) fails unless the three built-in copies are equal. Nothing else depends on the value (audit review-r4-supply-1): the `release_cli` unit tests pass their built-in id explicitly, `scripts/test-install.sh` runs on copies of `install.sh` with the key id each case needs, and `scripts/test-release-runbook.sh` runs a `blockula` built with the non-default cargo feature `test-release-key` (CI builds it just for that step), which trusts the test key that signs its stand-in releases (seed `0x5e` × 32, published, so it can never sign a real release) instead of the built-in id: a compile-time choice, never a runtime setting, and no release, image or reproduction enables it (`scripts/check-pins.sh` refuses the feature there). So the ceremony PR is three lines, the three copies, plus this document and SECURITY.md; don't merge it by bypassing a check. **Release key id:** *not generated yet* (the maintainer fills this in at the key ceremony).
+- One ML-DSA-65 key, generated on the offline signing machine (set up as in step 4 above: the key and a verified `blockula`, nothing else) with `blockula keygen > release-key.json`. Its **key id** is the hex BLAKE3 of the public key: `blockula release keyid --key release-key.json`. The key doesn't exist yet; generate it this way from the start, never on a machine that has had a checkout or an npm tree. [Release key ceremony](#release-key-ceremony) is the runbook: `scripts/release-key-ceremony.sh` runs these commands without ever showing the seed, and the key lives on two encrypted drives, never in a GitHub secret.
+- Publish the key id in SECURITY.md, this file, `scripts/install.sh` (`BUILTIN_KEY_ID`), `node/src/release_cli.rs` (`BUILTIN_KEY_ID`, the key a fresh `blockula release install` trusts when nothing is pinned, and the only one it lets an operator pin by `--key-id`), `mcp/src/release.ts` (`RELEASE_KEY_ID`, the key the MCP's `install_node` requires), the website, the operators' channel and the project's social accounts, so a single compromised channel can't swap it. A test (`built_in_key_id_matches_install_sh`) fails unless the three built-in copies are equal. Nothing else depends on the value (audit review-r4-supply-1): the `release_cli` unit tests pass their built-in id explicitly, `scripts/test-install.sh` runs on copies of `install.sh` with the key id each case needs, and `scripts/test-release-runbook.sh` runs a `blockula` built with the non-default cargo feature `test-release-key` (CI builds it just for that step), which trusts the test key that signs its stand-in releases (seed `0x5e` × 32, published, so it can never sign a real release) instead of the built-in id: a compile-time choice, never a runtime setting, and no release, image or reproduction enables it (`scripts/check-pins.sh` refuses the feature there). So the ceremony PR is three lines, the three copies, plus this document and SECURITY.md; don't merge it by bypassing a check. `scripts/check-release-key-ids.sh` (CI, `ops` job) holds all five to the same value: every one empty, or every one the same key id. **Release key id:** *not generated yet* (the maintainer fills this in at the key ceremony).
 - **Operators pin it once.** Their first `blockula release install --key-id K` writes K to `~/.blockula/release-key-id` once the release verifies (`blockula release pin --key-id K` pins it by hand; `blockula release pin` shows it). A binary built after the key ceremony pins only the key id it was built with: given another, `install`, `fetch` and `pin` refuse and name both, since one of them isn't genuine (audit review-r3-supply-4). From then on, `blockula release install` and `fetch` check against the pin and refuse a different `--key-id`. `blockula release verify` checks against the pin (or, with nothing pinned, the built-in key) unless `--key-id` names one: it pins nothing, so it checks the key named and says when that isn't the key `install` would trust. `install.sh` relies on this: after a rotation it names the new key, which an older installed `blockula` wasn't built with (review-r4-supply-2). They never take the key id from a release again, or from SECURITY.md, which a compromised GitHub account can edit.
-- Back it up like a validator key (encrypted, offline, two locations). **Rotation:** on the offline machine, sign a statement naming the new key id with the old key, and publish both through the same channels as the key id:
+- Two copies, each on its own encrypted drive, in separate places ([Release key ceremony](#release-key-ceremony)). **Rotation** replaces a key you still hold and that nobody else has (a planned change, or one of the two drives lost); a key someone else may hold is revoked instead, and its rotation statements count for nothing ([If the release key is lost or compromised](#if-the-release-key-is-lost-or-compromised)). To rotate: on the offline machine, sign a statement naming the new key id with the old key, and publish both through the same channels as the key id:
 
   ```bash
   printf '# blockula-release-key-rotation\nold %s\nnew %s\n' <old key id> <new key id> > rotation.txt
@@ -841,7 +841,111 @@ Every release is reproducible, carries SLSA build provenance, and is signed offl
 )
 ```
 
-- Signature format: the message is `"BLOCKULA_RELEASE_V1"` followed by the exact bytes of `checksums.txt`, signed with FIPS 204 ML-DSA-65 (empty context, deterministic, as `crypto::Keys::sign`). `checksums.txt.sig` is one JSON line: `{"format":"blockula-release-signature-v1","key_id","public_key","signature"}` (hex). `checksums.txt`'s first line, `# blockula-release vX.Y.Z`, is part of the signed bytes; `verify --tag vX.Y.Z` checks it. Rotation statements and weekly checkpoints are signed the same way; their first lines differ, so none of them can pass for another. `blockula release` (`node/src/release_cli.rs`) signs and verifies; `scripts/release-sig.mjs` only verifies (it never loads a key). Both check the same known-answer vector (`blockula release selftest`, `node scripts/release-sig.mjs selftest`), so their signatures are byte-identical.
+- Signature format: the message is `"BLOCKULA_RELEASE_V1"` followed by the exact bytes of `checksums.txt`, signed with FIPS 204 ML-DSA-65 (empty context, deterministic, as `crypto::Keys::sign`). `checksums.txt.sig` is one JSON line: `{"format":"blockula-release-signature-v1","key_id","public_key","signature"}` (hex). `checksums.txt`'s first line, `# blockula-release vX.Y.Z`, is part of the signed bytes; `verify --tag vX.Y.Z` checks it. Rotation statements, revocation statements and weekly checkpoints are signed the same way; their first lines differ, so none of them can pass for another. `blockula release` (`node/src/release_cli.rs`) signs and verifies; `scripts/release-sig.mjs` only verifies (it never loads a key). Both check the same known-answer vector (`blockula release selftest`, `node scripts/release-sig.mjs selftest`), so their signatures are byte-identical.
+
+### Release key ceremony
+
+Done once, by the maintainer who signs releases, and again only for a new key ([rotation](#the-release-key), or after [a loss or compromise](#if-the-release-key-is-lost-or-compromised)). `scripts/release-key-ceremony.sh` does the steps on the offline machine; `scripts/test-release-key-ceremony.sh` (CI, `node` job) runs it with a throwaway key.
+
+**Where the key lives.** On two encrypted drives, one copy each, kept in two separate places (a safe at home and a deposit box, say: one fire or one burglary mustn't reach both). Nowhere else: not on the signing machine's own disk, not in a password manager, a cloud drive or a backup, and not in a GitHub secret. Signing in CI would hand the key to exactly the adversary it exists to stop: a compromised GitHub account, runner or workflow (OPS-7). The drives' passphrase is strong, known to the signer, and written down only somewhere that is neither drive's place. A drive is mounted only on the offline signing machine, only while signing or checking, and never on a machine that goes online.
+
+Beside each copy of the key sits the key's **revocation statement**, signed at the ceremony (`revocation.txt`, `revocation.txt.sig`): what gets published if the key is compromised, and the one thing that can still be published if both drives are gone. It isn't secret, but publishing it ends the key, so it stays offline too. A third copy of those two files (never the key) goes on a plain stick in a third place.
+
+**The offline signing machine.**
+
+- A machine set aside for signing, or a fresh OS install: it has never had a checkout, an npm tree or a browser session, and it never goes online again. Wi-Fi and Bluetooth off (removed or disabled in firmware where that's possible), no network cable. The ceremony script refuses to run when an interface looks up; that check is best-effort, so it's a reminder, not the control.
+- Full-disk encryption on, swap encrypted or off, no backup or sync agent (Time Machine, iCloud, a cloud drive client): the seed is in memory while `blockula` signs.
+- It holds one verified `blockula` ([To an offline machine](#to-an-offline-machine)) and the ceremony script, nothing else from the project. Their SHA-256s are written in the ceremony issue.
+- Things come in on a fresh USB stick (`checksums.txt`, a new binary) and go out on it (`checksums.txt.sig`). The key drives are never used as that stick, and the stick never holds the key.
+- Don't open the key file, `cat` it, or run a shell with tracing (`set -x`) near it. Only `blockula release keyid` and `blockula release sign` read it. Nobody else in the room, no camera on the screen.
+
+**The ceremony.**
+
+1. **A dry run, anywhere.** `scripts/release-key-ceremony.sh --test-key --bin <a blockula>` goes through every step with a throwaway key in a temporary directory, so you've seen the output before the real one.
+2. **Prepare, online.** Fetch and verify the `blockula` for the offline machine's platform ([To an offline machine](#to-an-offline-machine)) and note its SHA-256. From the commit you reviewed, copy `scripts/release-key-ceremony.sh` onto the same stick and note `shasum -a 256 scripts/release-key-ceremony.sh`. Open a ceremony issue for the notes (hashes, date, the key id; never anything from the key file).
+3. **On the offline machine**, check both SHA-256s against your notes, format the two drives encrypted (LUKS2 with ext4, APFS encrypted, or VeraCrypt with one of those inside; not exFAT or FAT, which don't keep file modes, and the script refuses them) and mount the first. Then:
+
+   ```bash
+   ./release-key-ceremony.sh --out /Volumes/RELEASE-A
+   ```
+
+   (With `blockula` beside the script on the stick rather than on `PATH`, add `--bin ./blockula`, here and for every `--check` below.)
+
+   It stops if a network interface looks up, runs `blockula release selftest`, writes `blockula keygen`'s output straight into `release-key.json` on the drive (mode 600, never to the terminal, and never over an existing file), prints the **key id** (`blockula release keyid`), signs a throwaway file with the key and verifies the signature against that key id, signs the key's revocation statement, and prints the edits for step 6. `--out` must be an existing directory, so a typo can't put the key on the machine's own disk.
+4. **The second copy.** Mount the second drive, copy the three files, and check the copy by signing with it, not by comparing bytes:
+
+   ```bash
+   cp -p /Volumes/RELEASE-A/release-key.json /Volumes/RELEASE-A/revocation.txt /Volumes/RELEASE-A/revocation.txt.sig /Volumes/RELEASE-B/
+   ./release-key-ceremony.sh --check /Volumes/RELEASE-B/release-key.json --key-id <release key id>
+   ```
+
+   `--check` derives the copy's key id, refuses unless it's the one you give, signs and verifies a throwaway file with the copy, and checks the revocation statement beside it. Copy `revocation.txt` and `revocation.txt.sig` (only those) to the third stick. Unmount everything. Write the key id on paper.
+5. **Store** the two drives in their two places, and the third stick in a third.
+6. **The embed PR**, on your usual machine. The key id goes in five places, and nothing else changes: `BUILTIN_KEY_ID` in `node/src/release_cli.rs` (the one under `#[cfg(not(feature = "test-release-key"))]`) and in `scripts/install.sh`, `RELEASE_KEY_ID` in `mcp/src/release.ts`, and in backticks after "Release key id:" in SECURITY.md and in [The release key](#the-release-key) above, with the sentences beside them that say the key doesn't exist yet reworded. `scripts/check-release-key-ids.sh` must then print your key id for all five; CI (`ops`) runs it and its self-test (`scripts/test-check-release-key-ids.sh`), and refuses a PR that fills in some and not others, a malformed id, or a published test key. Compare the id in the PR with the one on paper, character by character.
+7. **Publish the key id where GitHub has no say**, from your own accounts: the website, the operators' channel, the project's social accounts. These are what operators cross-check SECURITY.md against, and where a new key id would be announced if this one is ever replaced, so say so there now.
+8. **Sign the next release with it** ([How a release is made](#how-a-release-is-made), step 4). From the first release whose binary has the key id built in, `blockula release install`, `install.sh` and the MCP's `install_node` refuse a release without a valid signature.
+
+**Periodic checks.** Every quarter (it's on the [quarterly checklist](#checklists)), and whenever a drive has been moved:
+
+- Each drive in turn, on the offline machine: `./release-key-ceremony.sh --check <drive>/release-key.json --key-id <release key id>`. A copy that was never read back is a hope, not a backup. Alternate the drive you sign releases with, so both get used.
+- Both drives and the third stick are where they should be, and nothing else holds the key. You still know the passphrase.
+- The key id is the same everywhere it's published: `scripts/check-release-key-ids.sh` for the repository, and by eye on the website, the operators' channel and the social accounts.
+- Every few years, or at the first read error, move a copy to a new encrypted drive (`cp -p`, then `--check`) and destroy the old one.
+
+### If the release key is lost or compromised
+
+What the key is worth to someone else: with it and control of what GitHub serves (or of a mirror, or of an operator's network), they can publish a release that `blockula release install` accepts. With the key alone they can sign, but they can't put the result in front of anyone. They can also sign a **rotation statement** naming a key of their own, and it verifies like a genuine one. So nothing the key signs can be what tells operators which key comes next. That comes from channels GitHub doesn't control (the operators' channel, the website, the signer's own accounts), cross-checked against each other, and nothing below works without them.
+
+| What happened | What you still have | What to do |
+|---|---|---|
+| One drive is lost or destroyed, still encrypted, passphrase safe | the key, and nobody else has it | **Rotate**, with the old key ([The release key](#the-release-key)): a new ceremony, a rotation statement signed by the old key from the surviving drive. Operators move their pin with `release pin --rotation`. If you can't rule out that the passphrase is known, it's the next row |
+| The key may be in someone else's hands (a drive and its passphrase, the signing machine was online, the seed was shown) | the key or its `revocation.txt`, but no secret | **Revoke and replace**, below |
+| Both drives are gone, nobody else has the key | no key; `revocation.txt` and its signature if the third stick survives | **Replace**, below: publish the revocation if you have it, and a new key either way |
+
+**Revocation statements.** A revocation is two lines and a signature by the key it revokes, in the same format as every release signature:
+
+```bash
+printf '# blockula-release-key-revocation\nrevoked %s\n' <key id> > revocation.txt
+blockula release sign --key release-key.json revocation.txt > revocation.txt.sig
+blockula release verify --revocation revocation.txt --revocation-sig revocation.txt.sig
+```
+
+The ceremony signs it in advance, so you normally only fetch it from a drive or the third stick. Its first line is its own, so a rotation statement, a release's `checksums.txt` or a checkpoint can't pass for a revocation, nor a revocation for any of them. Only the key itself can revoke the key: whoever holds it can end it, which costs them what they stole. `blockula release pin --revocation revocation.txt --revocation-sig revocation.txt.sig` verifies a statement and records the key id in `~/.blockula/revoked-release-keys` (one id per line, mode 600, beside the pin file; with `--pin-file`, beside that one). The pin itself isn't changed. From then on, on that machine:
+
+- `release verify`, `install`, `fetch` and `pin` refuse the revoked key id wherever it's given, naming it;
+- if it's the pinned key, they refuse everything, a rotation statement it signed included, and say to take the new key id from a channel GitHub doesn't control and re-pin by hand;
+- if it's the key the binary was built with, that built-in id stops vouching for anything, so another key can be pinned by hand (otherwise a binary pins only the key it was built with);
+- the MCP's `install_node` reads the same file and refuses the key too.
+
+**What a revocation doesn't do.** Nothing fetches revocations: a list taken from the network unverified would let anyone switch a key off, and whoever controls the release controls what it serves, so a compromised GitHub could simply not serve it. A machine is protected once its operator has recorded the statement: `blockula release`, `install.sh` and the MCP all read `~/.blockula/revoked-release-keys` (`$BLOCKULA_HOME/revoked-release-keys`), `install.sh` itself, so it refuses the key with no `blockula` installed too. Where there's no `blockula` to record it with, `install.sh` and the MCP take `BLOCKULA_REVOKED_KEY_IDS`: key ids separated by commas or spaces. Until then, a release signed with the stolen key and served to that machine installs. So the announcement on the operators' channel is the control, and the signed statement is what lets each operator check the announcement and make their machine remember it. And a revocation says which key is dead, never which key is next: a "new release key id" that shows up only on GitHub (SECURITY.md, a release's notes, `install.sh`) next to a genuine revocation is what a thief with the GitHub account would publish.
+
+**Revoke and replace: the maintainer.**
+
+1. **Say so first, on the operators' channel** and the other channels GitHub doesn't control: the release key `<old key id>` is compromised (or lost), don't install or upgrade until the new key is announced here, and record the revocation. Post `revocation.txt` and `revocation.txt.sig` there in full (they're two short lines and one JSON line).
+2. **A new key**: the [ceremony](#release-key-ceremony) again, on a machine and drives the incident didn't touch. Don't sign a rotation statement from the old key to the new one: after a compromise it proves nothing, and operators who recorded the revocation refuse it.
+3. **Announce the new key id** on every channel GitHub doesn't control, from your own accounts, with the old one named as revoked. Ask two other operators to repeat it from theirs.
+4. **A release built with the new key**: the embed PR (the five places, as in the ceremony), SECURITY.md saying which key was revoked and when, then a release signed with the new key. Attach `revocation.txt` and `revocation.txt.sig` to it as assets (their hashes aren't in `checksums.txt`; they vouch for themselves), and put them on the website. Announce the release as always, with its archives' SHA-256s, on the operators' channel: operators on a binary older than this one are doing a first install again, and the announcement is what vouches for it.
+5. **Afterwards**: how the key got out, what else that machine or drive held, and whether any release signed since then needs re-checking against the builders' hashes ([How a release is made](#how-a-release-is-made), step 2). Releases signed before the compromise are still what the builders reproduced; operators who re-pinned can't `release install` them any more, which is the safe side.
+
+**Revoke and replace: operators.** Take `revocation.txt`, `revocation.txt.sig` and the new key id from the operators' channel, and check the new key id against a second channel GitHub doesn't control. Then, with the two files in the current directory:
+
+<!-- runbook-test: revocation -->
+```bash
+( set -euo pipefail
+  NEW=<new release key id>
+  /usr/local/bin/blockula release pin --revocation revocation.txt --revocation-sig revocation.txt.sig
+  rm -f ~/.blockula/release-key-id
+  /usr/local/bin/blockula release pin --key-id "$NEW"
+)
+```
+
+The first command stops the block unless the statement is a revocation signed by the key it names; the pin is removed only after that (`rm -f`: a host that never pinned, trusting the key its `blockula` was built with, has no pin file, and the block can be run again after a mistyped `NEW`). The last one pins the new key by hand, which a `blockula` built with the old key allows only now that the old key is recorded as revoked. From there, [upgrade](#upgrading) to the release signed with the new key as usual: it's checked against the new pin. A release the old key signed is refused from now on, by the pin and by name.
+
+- **No revocation statement** (both drives and the third stick gone): there's nothing to record, and a `blockula` built with the old key won't pin another key by hand. Remove the pin (`rm ~/.blockula/release-key-id`) and do [a first install](#a-first-install) of the release built with the new key: its archive is checked against the SHA-256 announced on the operators' channel, and its own binary pins the new key.
+- **Developers using the one-line install**: the `install.sh` of the new release has the new key built in. A script from this release on refuses a key recorded in `~/.blockula/revoked-release-keys` on its own; to make an older script or cached copy refuse the old key (or on a machine where nothing was recorded), `BLOCKULA_REVOKED_KEY_IDS=<old key id>`. The MCP takes the same variable; an MCP built with the old key refuses to install against a pin that differs from it, so update the MCP.
+- **If you already installed something signed after the compromise date** the announcement gives: treat the host as you would after any untrusted binary ran ([Incident response](#incident-response)).
+
+`scripts/test-release-runbook.sh` runs the block above as pasted: a forged statement moves nothing, the genuine one records the key and re-pins, and afterwards the old key's releases are refused and the new key's install.
 
 ### Installing and upgrading
 
@@ -928,7 +1032,7 @@ Copy `offline-$V` over on a fresh USB stick. On the offline machine, before anyt
 - Once a release key id is known (`BLOCKULA_RELEASE_KEY_ID`, or built into the script after the key ceremony; if both are set they must agree), a release without `checksums.txt.sig` is refused: provenance alone is all a compromised GitHub account or release workflow can produce, and it can't forge the offline signature (audit F49; the MCP's `install_node` does the same, F69). With no installed verifier the signature can't be checked at all, so the script refuses if you gave `BLOCKULA_RELEASE_KEY_ID` or `BLOCKULA_REQUIRE_VERIFY=1`; with only the built-in key id (a developer's first install) it installs with a loud warning.
 - It prints which checks ran and which it skipped. If neither provenance nor the signature ran, it prints a loud warning. `BLOCKULA_REQUIRE_VERIFY=1` refuses unless provenance was checked and, once a key id is known, the signature too.
 
-`scripts/test-install.sh` tests this policy offline (CI, `ops` job), including an older signed release replayed as a newer one. `scripts/test-release-runbook.sh` (CI, `node` job) runs every block marked for it in this file as an operator pastes it, with the real `blockula` and stand-ins for GitHub and `sudo`: the genuine release installs, and an attacker's release (re-signed with another key, a swapped archive, an older release, an unsigned or unattested one, an announcement that doesn't match) is refused with nothing from it run and nothing installed. It also runs each block with its `( set -euo pipefail … )` taken off and checks that it then fails open, so a block that doesn't stop on failure can't pass. `scripts/test-release-files.sh` (CI, `ops`) tests the signer's file check.
+`scripts/test-install.sh` tests this policy offline (CI, `ops` job), including an older signed release replayed as a newer one. `scripts/test-release-runbook.sh` (CI, `node` job) runs every block marked for it in this file as an operator pastes it, with the real `blockula` and stand-ins for GitHub and `sudo`: the genuine release installs, and an attacker's release (re-signed with another key, a swapped archive, an older release, an unsigned or unattested one, an announcement that doesn't match) is refused with nothing from it run and nothing installed. It also runs each block with its `( set -euo pipefail … )` taken off and checks that it then fails open, so a block that doesn't stop on failure can't pass. `scripts/test-release-files.sh` (CI, `ops`) tests the signer's file check. `install.sh` fetches no revocation list: a revoked release key is refused by the installed `blockula` that checks the signature, once its operator recorded the revocation, and by `BLOCKULA_REVOKED_KEY_IDS` ([If the release key is lost or compromised](#if-the-release-key-is-lost-or-compromised)).
 
 ### npm packages
 
@@ -985,6 +1089,7 @@ Logs go to the journal (`journalctl -u blockula`). Keep at least 14 days (`Syste
 
 **Quarterly**
 - [ ] Restore drill from the offline key backup (testnet).
+- [ ] Release signer: both release key drives checked with `release-key-ceremony.sh --check`, and the key id the same on every channel ([Release key ceremony](#release-key-ceremony)).
 - [ ] Contact list re-confirmed with a test page.
 - [ ] Egress against the bandwidth plan; disk growth against the forecast.
 - [ ] Review alerts that fired: noisy ones tuned, missed ones added.
