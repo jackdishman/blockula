@@ -1,0 +1,98 @@
+# The TLS front end of a hosted chain (deploy/host-chain.sh), run beside the node by
+# deploy/entrypoint.sh when TLS_PROXY=caddy.
+#
+# Fly passes the domain's port 443 through as raw TCP with a PROXY v2 header to :8443, so the TLS
+# handshake is Caddy's: X25519MLKEM768 first, then the classical groups for clients that don't
+# offer it. The node stays on plain HTTP (127.0.0.1:7070 here; ports 80 and 7070 still reach it
+# through Fly, not through Caddy). docs/PQ-TRANSPORT.md, "Public RPC".
+#
+# From the entrypoint: TLS_DOMAIN, TLS_ACME_EMAIL, TLS_STORAGE, TLS_INTERNAL_PORT, TLS_UPSTREAM.
+{
+	# No admin API, and nothing written outside the storage directory.
+	admin off
+	persist_config off
+	https_port {$TLS_INTERNAL_PORT:8443}
+	# Never bound: nothing is served over HTTP here (Fly's port 80 goes to the node), there are no
+	# redirects to serve and the HTTP challenge is off. Named so it can't default to 80.
+	http_port 8480
+	auto_https disable_redirects
+	email {$TLS_ACME_EMAIL}
+	storage file_system {
+		root {$TLS_STORAGE:/data/caddy}
+	}
+	# On a stop, requests in flight get this long before their connections are closed: under
+	# the 5 s Fly gives a machine between its stop signal and SIGKILL, so Caddy exits by itself
+	# (deploy/entrypoint.sh waits for it) and never holds the machine's stop up.
+	grace_period 3s
+	servers {
+		# HTTP/3 needs UDP 443 and a second Fly service: off, so it isn't advertised either.
+		protocols h1 h2
+		# Caddy has no timeouts unless told, and this machine is a validator with 512 MB: a
+		# client can't hold a connection open by trickling its request or never reading the
+		# answer. read_header is the whole request head; read_body the head and the body (a
+		# transaction is at most 4 MB, below); write is the whole answer, however fast it
+		# flows, so it's long enough for a 32 MiB /api/sync page at under half a megabit a
+		# second; idle is a keep-alive connection between requests.
+		timeouts {
+			read_header 10s
+			read_body 2m
+			write 10m
+			idle 2m
+		}
+		# The PROXY header comes before the TLS handshake, so its wrapper comes before `tls`.
+		# A header is taken only from a private or loopback address, which is where Fly's proxy
+		# connects from (the machine's services aren't reachable on a public one), and a
+		# connection from anywhere else that sends one is closed (`fallback_policy reject`).
+		# That isn't a boundary inside the Fly organization's private network: any machine in it
+		# reaches 8443 from an allowed address and can name any client, exactly as it can
+		# already reach the node on 7070 directly with a Fly-Client-IP header of its choosing.
+		# Whoever runs machines in the organization is trusted with the rate limits, here as
+		# there.
+		listener_wrappers {
+			proxy_protocol {
+				timeout 5s
+				allow 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 127.0.0.0/8
+				allow fd00::/8 fe80::/10 ::1/128
+				fallback_policy reject
+			}
+			tls
+		}
+	}
+}
+
+{$TLS_DOMAIN} {
+	tls {
+		protocols tls1.2 tls1.3
+		# Preference order. The hybrid group first; the rest are Caddy's classical defaults, so a
+		# client without X25519 (some FIPS builds) still connects.
+		curves x25519mlkem768 x25519 secp256r1 secp384r1
+		# TLS-ALPN-01 only, on this listener: port 80 isn't Caddy's, and neither is 443 inside
+		# the machine (Caddy isn't root), so the challenge's port is named, not left to follow
+		# https_port.
+		issuer acme {
+			disable_http_challenge
+			alt_tlsalpn_port {$TLS_INTERNAL_PORT:8443}
+		}
+	}
+
+	# A transaction is at most 2 MiB + 64 KiB (MAX_TX_BODY_BYTES); the node enforces that itself.
+	request_body {
+		max_size 4MB
+	}
+
+	reverse_proxy {$TLS_UPSTREAM:127.0.0.1:7070} {
+		# The node limits by this header (--client-ip-header fly-client-ip). Fly's HTTP handler
+		# set it on 443 before; here it's the address from the PROXY header, replacing whatever
+		# the client sent. (Setting replaces; a `-Fly-Client-IP` beside it would run after the
+		# set and leave the node with no header at all.)
+		header_up Fly-Client-IP {remote_host}
+		# /api/sync answers up to 32 MiB: streamed, never buffered.
+		flush_interval -1
+		transport http {
+			dial_timeout 5s
+			# Above the node's own 30 s, so the node's answer is the one a slow request gets.
+			read_timeout 90s
+			write_timeout 90s
+		}
+	}
+}

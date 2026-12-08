@@ -7,6 +7,9 @@
 #      release key id is known, the release signature too),
 #      BLOCKULA_RELEASE_KEY_ID (the release key id to trust, from SECURITY.md, the website or your
 #      operators' channel: never from the release itself; until the key ceremony there is none),
+#      BLOCKULA_REVOKED_KEY_IDS (release key ids you know are revoked, separated by commas or
+#      spaces, from a channel GitHub doesn't control: a release key id in it, built in or given,
+#      is refused),
 #      BLOCKULA_RELEASE_URL (a mirror, or a file:// directory, holding the release's files; needs
 #      BLOCKULA_VERSION; every check below still applies).
 #
@@ -26,6 +29,12 @@
 #      forge the offline signature (audit F49). With no installed verifier the signature can't be
 #      checked at all, so a junk .sig would pass unseen: if you gave BLOCKULA_RELEASE_KEY_ID or
 #      BLOCKULA_REQUIRE_VERIFY=1 the script refuses; otherwise it installs with a loud warning.
+# A revoked release key: this script fetches no revocation list (an unverified one from the network
+# would let anyone switch a key off, and whoever controls the release controls what it serves).
+# Keys revoked on this machine are refused here, before anything is downloaded, with or without an
+# installed blockula: the ones `blockula release pin --revocation` recorded in
+# ~/.blockula/revoked-release-keys ($BLOCKULA_HOME/revoked-release-keys; docs/OPERATIONS.md "If the
+# release key is lost or compromised"), and the ones in BLOCKULA_REVOKED_KEY_IDS.
 # The checks add up (each refuses a release it fails), and the script prints which ran.
 #
 # This script comes from the release too, and a compromised GitHub account or release workflow
@@ -47,7 +56,7 @@ hex_key() {
   k=$(printf %s "$1" | tr 'A-F' 'a-f')
   case "$k" in
     "") ;;
-    *[!0-9a-f]*) echo "The release key id must be 64 hex characters." >&2; exit 1 ;;
+    *[!0123456789abcdef]*) echo "The release key id must be 64 hex characters." >&2; exit 1 ;;
     *) [ ${#k} -eq 64 ] || { echo "The release key id must be 64 hex characters." >&2; exit 1; } ;;
   esac
   printf %s "$k"
@@ -61,6 +70,61 @@ if [ -n "$GIVEN_KEY_ID" ] && [ -n "$BUILTIN_KEY_ID" ] && [ "$GIVEN_KEY_ID" != "$
 fi
 if [ -n "$GIVEN_KEY_ID" ]; then RELEASE_KEY_ID=$GIVEN_KEY_ID; key_source="from BLOCKULA_RELEASE_KEY_ID"
 else RELEASE_KEY_ID=$BUILTIN_KEY_ID; key_source="built into this script"; fi
+
+# Revoked keys: the key id this install would trust must not be one. From BLOCKULA_REVOKED_KEY_IDS
+# (key ids as above, separated by commas or spaces; read a line at a time, so nothing in it is ever
+# expanded as a file name pattern)...
+refuse_revoked() {
+  echo "✗ Release key $RELEASE_KEY_ID ($key_source) is revoked ($1); refusing to install." >&2
+  echo "  Take the new release key id from a channel GitHub doesn't control (the website, your operators' channel)" >&2
+  echo "  and install a release it signed: docs/OPERATIONS.md \"If the release key is lost or compromised\"." >&2
+  exit 1
+}
+revoked_ids=$(printf '%s\n' "${BLOCKULA_REVOKED_KEY_IDS:-}" | tr ', \t\r' '\n\n\n\n')
+while IFS= read -r revoked; do
+  [ -n "$revoked" ] || continue
+  revoked=$(hex_key "$revoked")
+  if [ -n "$RELEASE_KEY_ID" ] && [ "$revoked" = "$RELEASE_KEY_ID" ]; then refuse_revoked BLOCKULA_REVOKED_KEY_IDS; fi
+done << EOF
+$revoked_ids
+EOF
+# ...and from the list `blockula release pin --revocation` keeps on this machine, read here too:
+# there may be no blockula on PATH to refuse the key (the old binary was removed after a
+# compromise, say). The same rules as blockula's (node/src/release_cli.rs): one 64-hex id per line,
+# and a list that isn't one, or that the group or others can write (they could have taken a
+# revocation out), is an error, never ignored.
+revoked_dir=${BLOCKULA_HOME:-${HOME:+$HOME/.blockula}}
+revoked_file=${revoked_dir:+$revoked_dir/revoked-release-keys}
+if [ -n "$revoked_file" ] && { [ -e "$revoked_file" ] || [ -L "$revoked_file" ]; }; then
+  if [ ! -f "$revoked_file" ] || [ ! -r "$revoked_file" ]; then
+    echo "✗ Can't read $revoked_file, the release keys revoked on this machine; refusing to install." >&2
+    exit 1
+  fi
+  revoked_mode=$(ls -Lnd "$revoked_file") || { echo "✗ Can't check the mode of $revoked_file; refusing to install." >&2; exit 1; }
+  case "${revoked_mode%% *}" in
+    ?????w* | ????????w*)
+      echo "✗ $revoked_file is writable by others, so a revocation could have been taken out of it; refusing to install." >&2
+      echo "  chmod 600 it once you've checked it against the revocations you recorded." >&2
+      exit 1 ;;
+  esac
+  cr=$(printf '\r')
+  # (Each line is trimmed, a CR included, as blockula does; a last line without a newline counts.)
+  while read -r revoked || [ -n "$revoked" ]; do
+    revoked=${revoked%"$cr"}
+    revoked=${revoked%"${revoked##*[! 	]}"}
+    [ -n "$revoked" ] || continue
+    case "$revoked" in
+      *[!0123456789abcdef]*) revoked="" ;;
+      *) [ ${#revoked} -eq 64 ] || revoked="" ;;
+    esac
+    if [ -z "$revoked" ]; then
+      echo "✗ $revoked_file isn't a list of revoked release key ids (one 64-hex id per line); refusing to install." >&2
+      echo "  Fix it; don't remove it, it's what keeps a revoked key refused." >&2
+      exit 1
+    fi
+    if [ -n "$RELEASE_KEY_ID" ] && [ "$revoked" = "$RELEASE_KEY_ID" ]; then refuse_revoked "recorded in $revoked_file"; fi
+  done < "$revoked_file"
+fi
 
 case "$(uname -s)-$(uname -m)" in
   Darwin-arm64) target=aarch64-apple-darwin ;;

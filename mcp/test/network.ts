@@ -20,7 +20,7 @@ import { blake3 } from "@noble/hashes/blake3.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { MAINNET_CHAIN_ID, RELEASE_SIGNATURE_FORMAT, releaseMessage } from "@blockula/sdk";
 import { BLOCKULA_1, DEMO_CHAIN_ID, DEMO_RPC, KNOWN_CLOCKS, KNOWN_GENESIS, KnownChains, LOCAL_RPC, canonicalUrl, checkRpcUrl, completePin, defaultWitnesses, effectivePin, mismatch, networkArg, networkLabel, resolveNetwork, unpinnedBlockula1, unusableChain } from "../src/network.js";
-import { RELEASE_KEY_ID, binPaths, checkBinaryVersion, fetchVerifiedRelease, latestTagFrom, pickNodeBinary, readReleasePin, releaseKeyIdFrom, type ReleaseDeps } from "../src/release.js";
+import { RELEASE_KEY_ID, REVOKED_FILE, binPaths, checkBinaryVersion, fetchVerifiedRelease, latestTagFrom, pickNodeBinary, readReleasePin, readRevokedReleaseKeys, refuseRevokedReleaseKey, releaseKeyIdFrom, type ReleaseDeps } from "../src/release.js";
 
 const G1 = "11".repeat(32);
 const G2 = "22".repeat(32);
@@ -331,6 +331,31 @@ assert.throws(() => releaseKeyIdFrom(undefined, otherId, keyId, pinFile), /built
 // requires the signature.
 await assert.rejects(fetchVerifiedRelease(base, asset, opts(releaseKeyIdFrom(undefined, "", keyId, pinFile), false), deps({ ...files, "checksums.txt.sig": null }, "ok")), /no checksums.txt.sig/);
 await assert.rejects(fetchVerifiedRelease(base, asset, opts(releaseKeyIdFrom(undefined, "", keyId, pinFile), false), deps({ ...files, "checksums.txt.sig": sig(sums, other) }, "ok")), /signature check FAILED/);
+// A revoked release key (`blockula release pin --revocation` records it beside the pin; or
+// BLOCKULA_REVOKED_KEY_IDS) is refused, with release_cli.rs's rules for the file.
+const revokedFile = join(pinDir, REVOKED_FILE);
+assert.equal(readRevokedReleaseKeys(revokedFile).size, 0, "no list");
+assert.deepEqual([...readRevokedReleaseKeys(revokedFile, ` ${otherId.toUpperCase()}, ${keyId}  `)].sort(), [keyId, otherId].sort());
+assert.throws(() => readRevokedReleaseKeys(revokedFile, "abc"), /BLOCKULA_REVOKED_KEY_IDS must hold release key ids/);
+writeFileSync(revokedFile, `${keyId}\n`);
+chmodSync(revokedFile, 0o600);
+refuseRevokedReleaseKey(otherId, readRevokedReleaseKeys(revokedFile));
+refuseRevokedReleaseKey("", readRevokedReleaseKeys(revokedFile));
+assert.throws(() => refuseRevokedReleaseKey(releaseKeyIdFrom(undefined, "", keyId, pinFile), readRevokedReleaseKeys(revokedFile)), new RegExp(`release key ${keyId} is revoked; not installing.*GitHub doesn't control`));
+assert.throws(() => refuseRevokedReleaseKey(otherId, readRevokedReleaseKeys(revokedFile, otherId)), /is revoked/);
+chmodSync(revokedFile, 0o666);
+assert.throws(() => readRevokedReleaseKeys(revokedFile), /writable by others/);
+chmodSync(revokedFile, 0o600);
+writeFileSync(revokedFile, "not a key id\n");
+assert.throws(() => readRevokedReleaseKeys(revokedFile), /isn't a list of revoked release key ids/);
+// A list (or a pin) that's there but can't be read is an error that names the file, never "no list":
+// the text and the mode come from one open file.
+rmSync(revokedFile);
+mkdirSync(revokedFile);
+assert.throws(() => readRevokedReleaseKeys(revokedFile), (e: Error) => e.message.startsWith(`reading ${revokedFile}: `));
+rmSync(pinFile);
+mkdirSync(pinFile);
+assert.throws(() => readReleasePin(pinFile), (e: Error) => e.message.startsWith(`reading ${pinFile}: `));
 rmSync(pinDir, { recursive: true, force: true });
 // install_node's binary has a path of its own, never the one `blockula release install` writes.
 assert.notEqual(binPaths("/h").mcp, binPaths("/h").cli);

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Offline tests of the testnet's deploy scripts (CI `ops` job): deploy/entrypoint.sh against a
-# stand-in `blockula` that records how it was started, the machine configurations
-# deploy/launch.sh deploys (deploy/fly-config.sh), and launch.sh and set-github-token.sh against
+# stand-in `blockula` that records how it was started (and a stand-in `caddy`, for the TLS
+# sidecar), the machine configurations deploy/launch.sh and deploy/host-chain.sh deploy
+# (deploy/fly-config.sh, deploy/host-chain-config.sh), and launch.sh and set-github-token.sh against
 # stand-in `fly`, `curl` and `blockula` commands. Nothing here talks to Fly.
 #
 #   bash deploy/test-deploy.sh
@@ -24,14 +25,22 @@ refute() { # what haystack needle
 
 # ---- the entrypoint, with a stand-in node ----
 
-# The stand-in: logs its arguments and whether it saw the key's variable, then acts the part.
+# The stand-in: logs its arguments and whether it saw the key's variable (or what the entrypoint
+# makes for Caddy), then acts the part. While it sleeps, TERM stops it at once, with exit 0.
 cat > "$T/blockula" <<'STUB'
 #!/bin/sh
-echo "$* | key_env=${VALIDATOR_KEY_B64:+set}" >> "$STUB_LOG"
+echo "$* | key_env=${VALIDATOR_KEY_B64:+set} caddy_env=${TLS_UPSTREAM:+set}" >> "$STUB_LOG"
 case "$1" in
   checkpoint) [ -z "${STUB_CHECKPOINT_FAIL:-}" ] || { echo "no peer answered" >&2; exit 1; }; echo "4319:$(printf 'ab%.0s' $(seq 32)):$(printf 'cd%.0s' $(seq 32))" ;;
   join) while [ $# -gt 0 ]; do [ "$1" = --home ] && echo '{}' > "$2/join.json"; shift; done ;;
 esac
+if [ -n "${STUB_SLEEP:-}" ]; then
+  nap=""
+  trap '[ -z "$nap" ] || kill "$nap" 2>/dev/null; exit 0' TERM
+  sleep "$STUB_SLEEP" &
+  nap=$!
+  wait "$nap"
+fi
 exit "${STUB_EXIT:-0}"
 STUB
 chmod +x "$T/blockula"
@@ -131,6 +140,206 @@ code=$(entry "$T/r5" ROLE=rpc ARCHIVE=yes)
 code=$(entry "$T/x")
 [ "$code" = 1 ] && ok "no ROLE refuses" || bad "no ROLE exited $code"
 
+# ---- the entrypoint's TLS sidecar, with a stand-in caddy ----
+
+# The stand-in: logs how it was started (its arguments, what the entrypoint handed it, whether it
+# saw the key's variable) and its pid, then runs until stopped (FAKE_CADDY_STOP_SECS: it takes that
+# long to go once told, as the real one does with requests in flight; FAKE_CADDY_STUBBORN: TERM
+# does nothing, until it's killed), or exits FAKE_CADDY_EXIT at once.
+mkdir -p "$T/cbin"
+cat > "$T/cbin/caddy" <<'STUB'
+#!/bin/sh
+echo "$* | domain=${TLS_DOMAIN:-} email=${TLS_ACME_EMAIL:-} port=${TLS_INTERNAL_PORT:-} storage=${TLS_STORAGE:-} upstream=${TLS_UPSTREAM:-} key_env=${VALIDATOR_KEY_B64:+set}" >> "$CADDY_LOG"
+echo $$ >> "$CADDY_LOG.pids"
+[ -z "${FAKE_CADDY_EXIT:-}" ] || exit "$FAKE_CADDY_EXIT"
+[ -z "${FAKE_CADDY_STUBBORN:-}" ] || trap '' TERM
+if [ -n "${FAKE_CADDY_STOP_SECS:-}" ]; then
+  nap=""
+  trap '[ -z "$nap" ] || kill "$nap" 2>/dev/null; sleep "$FAKE_CADDY_STOP_SECS"; exit 0' TERM
+  sleep 300 &
+  nap=$!
+  wait "$nap"
+  exit 0
+fi
+exec sleep 300
+STUB
+chmod +x "$T/cbin/caddy"
+echo "# a stand-in Caddyfile" > "$T/Caddyfile"
+CADDY_LOG=$T/caddy.log
+# tls_entry <data dir> [VAR=value …]: the entrypoint with the stand-in caddy on PATH and TLS on.
+tls_entry() {
+  local data=$1; shift
+  rm -f "$CADDY_LOG" "$CADDY_LOG.pids"
+  entry "$data" PATH="$T/cbin:$PATH" CADDY_LOG="$CADDY_LOG" TLS_CADDYFILE="$T/Caddyfile" TLS_RESTART_SECS=1 TLS_PROXY=caddy "$@"
+}
+clog() { cat "$CADDY_LOG" 2>/dev/null || true; }
+# No stand-in caddy is running: asked the moment the entrypoint has exited, with no second look.
+# In the machine the entrypoint is process 1, and a Caddy still running when it exits is killed
+# where it stands.
+# running WHAT: a process whose whole command line is WHAT exists. (ps into a variable first:
+# under pipefail a `grep -q` that quits at its match kills ps, and the pipeline reads as no match.)
+running() {
+  local procs
+  procs=$(ps -A -o args=)
+  grep -qxF -- "$1" <<<"$procs"
+}
+caddies_gone() {
+  local pid
+  for pid in $(cat "$CADDY_LOG.pids" 2>/dev/null); do
+    if kill -0 "$pid" 2>/dev/null; then return 1; fi
+  done
+  return 0
+}
+
+# Without TLS_PROXY, caddy is never called, even when the image has one.
+rm -f "$CADDY_LOG" "$CADDY_LOG.pids"
+code=$(entry "$T/t0" PATH="$T/cbin:$PATH" CADDY_LOG="$CADDY_LOG" TLS_CADDYFILE="$T/Caddyfile" ROLE=validator VALIDATOR_KEY_B64="$KEY_B64" TLS_DOMAIN=chain.example.org TLS_ACME_EMAIL=ops@example.org STUB_SLEEP=1)
+[ "$code" = 0 ] && [ ! -e "$CADDY_LOG" ] && [ ! -e "$T/t0/caddy" ] && ok "tls: without TLS_PROXY, caddy is never started and nothing is made for it" || bad "tls: without TLS_PROXY (exit $code): $(clog)"
+expect "tls: without TLS_PROXY, the node starts as ever" "$(log)" "run --home $T/t0/home --bind :: | key_env="
+code=$(entry "$T/t0" PATH="$T/cbin:$PATH" CADDY_LOG="$CADDY_LOG" ROLE=validator TLS_PROXY=off STUB_SLEEP=1)
+[ "$code" = 0 ] && [ ! -e "$CADDY_LOG" ] && ok "tls: TLS_PROXY=off is the same" || bad "tls: TLS_PROXY=off (exit $code): $(clog)"
+# TLS_PROXY=fly, host-chain.sh's name for the way back: set on the machine by hand, the node starts
+# (with what caddy would need, or without it), and caddy doesn't.
+code=$(entry "$T/t0" PATH="$T/cbin:$PATH" CADDY_LOG="$CADDY_LOG" TLS_CADDYFILE="$T/Caddyfile" ROLE=validator TLS_PROXY=fly TLS_DOMAIN=chain.example.org TLS_ACME_EMAIL=ops@example.org)
+[ "$code" = 0 ] && [ ! -e "$CADDY_LOG" ] && [ ! -e "$T/t0/caddy" ] && expect "tls: TLS_PROXY=fly runs the node alone (the way back from caddy)" "$(log)" "run --home $T/t0/home --bind :: | key_env=" || bad "tls: TLS_PROXY=fly (exit $code): $(cat "$T/out") $(clog)"
+code=$(entry "$T/t0" PATH="$T/cbin:$PATH" CADDY_LOG="$CADDY_LOG" ROLE=validator TLS_PROXY=fly)
+[ "$code" = 0 ] && [ ! -e "$CADDY_LOG" ] && ok "tls: TLS_PROXY=fly needs none of caddy's settings" || bad "tls: TLS_PROXY=fly alone (exit $code): $(cat "$T/out")"
+code=$(entry "$T/t0r" PATH="$T/cbin:$PATH" CADDY_LOG="$CADDY_LOG" ROLE=rpc TLS_PROXY=fly)
+[ "$code" = 0 ] && [ ! -e "$CADDY_LOG" ] && expect "tls: TLS_PROXY=fly: the public node too" "$(log)" "join --genesis $T/etc/genesis.json --home $T/t0r/full --port 7171 --bind ::" || bad "tls: rpc TLS_PROXY=fly (exit $code): $(cat "$T/out")"
+
+# With it: the storage directory on the volume, then caddy, told where the node is.
+code=$(tls_entry "$T/t1" ROLE=validator VALIDATOR_KEY_B64="$KEY_B64" TLS_DOMAIN=chain.example.org TLS_ACME_EMAIL=ops@example.org STUB_SLEEP=1)
+[ "$code" = 0 ] || bad "tls: validator with caddy exited $code: $(cat "$T/out")"
+[ "$(ls -ld "$T/t1/caddy" | cut -c1-10)" = "drwx------" ] && ok "tls: the certificate store is made on the volume, mode 700" || bad "tls: storage: $(ls -ld "$T/t1/caddy" 2>&1)"
+expect "tls: caddy is started with the image's Caddyfile" "$(clog)" "run --config $T/Caddyfile --adapter caddyfile | "
+expect "tls: caddy gets the domain, the contact, its port, its store and the node's address" "$(clog)" "domain=chain.example.org email=ops@example.org port=8443 storage=$T/t1/caddy upstream=127.0.0.1:7070"
+refute "tls: caddy never sees the validator key's variable" "$(clog)" "key_env=set"
+[ "$(wc -l < "$CADDY_LOG" | tr -d ' ')" = 1 ] && ok "tls: a caddy that keeps running is started once" || bad "tls: caddy starts: $(clog)"
+expect "tls: the node starts exactly as without it" "$(log)" "run --home $T/t1/home --bind :: | key_env= caddy_env="
+refute "tls: what the entrypoint makes for caddy stays out of the node's environment" "$(log)" "caddy_env=set"
+[ "$(cat "$T/t1/home/validator.key")" = "$SEED" ] && ok "tls: the key is seeded as without it" || bad "tls: key not seeded"
+caddies_gone && ok "tls: caddy stops when the node does" || bad "tls: a caddy outlived the entrypoint"
+code=$(tls_entry "$T/t1" ROLE=validator TLS_DOMAIN=chain.example.org TLS_ACME_EMAIL=ops@example.org HTTP_PORT=7333 TLS_INTERNAL_PORT=9443 BIND=10.0.0.5 STUB_SLEEP=1)
+expect "tls: HTTP_PORT, BIND and TLS_INTERNAL_PORT reach caddy" "$(clog)" "port=9443 storage=$T/t1/caddy upstream=10.0.0.5:7333"
+caddies_gone || bad "tls: a caddy outlived the entrypoint (HTTP_PORT)"
+code=$(tls_entry "$T/t1" ROLE=validator TLS_DOMAIN=chain.example.org TLS_ACME_EMAIL=ops@example.org BIND=::1 STUB_SLEEP=1)
+expect "tls: an IPv6 BIND is bracketed for caddy" "$(clog)" "upstream=[::1]:7070 "
+expect "tls: … and reaches the node as it is" "$(log)" "run --home $T/t1/home --bind ::1 | key_env="
+code=$(tls_entry "$T/t1" ROLE=validator TLS_DOMAIN=chain.example.org TLS_ACME_EMAIL=ops@example.org BIND=0.0.0.0 TLS_INTERNAL_PORT=1024 STUB_SLEEP=1)
+expect "tls: a node on every IPv4 address is reached on loopback (and 1024 is a port caddy can take)" "$(clog)" "port=1024 storage=$T/t1/caddy upstream=127.0.0.1:7070 "
+
+# Misconfigured: refused before anything is written or started.
+code=$(tls_entry "$T/t2" ROLE=validator VALIDATOR_KEY_B64="$KEY_B64" TLS_ACME_EMAIL=ops@example.org)
+[ "$code" = 1 ] && [ ! -s "$T/log" ] && [ ! -e "$CADDY_LOG" ] && [ ! -e "$T/t2/home" ] && expect "tls: no TLS_DOMAIN refuses" "$(cat "$T/out")" "needs TLS_DOMAIN" || bad "tls: no TLS_DOMAIN exited $code: $(cat "$T/out")"
+code=$(tls_entry "$T/t2" ROLE=validator VALIDATOR_KEY_B64="$KEY_B64" TLS_DOMAIN=chain.example.org)
+[ "$code" = 1 ] && [ ! -s "$T/log" ] && [ ! -e "$CADDY_LOG" ] && [ ! -e "$T/t2/home" ] && expect "tls: no TLS_ACME_EMAIL refuses" "$(cat "$T/out")" "needs TLS_ACME_EMAIL" || bad "tls: no TLS_ACME_EMAIL exited $code: $(cat "$T/out")"
+code=$(tls_entry "$T/t2" ROLE=validator TLS_PROXY=nginx TLS_DOMAIN=chain.example.org TLS_ACME_EMAIL=ops@example.org)
+[ "$code" = 1 ] && [ ! -s "$T/log" ] && [ ! -e "$CADDY_LOG" ] && ok "tls: an unknown TLS_PROXY refuses" || bad "tls: TLS_PROXY=nginx exited $code"
+for proxy in Caddy FLY 1 true "caddy fly"; do
+  code=$(tls_entry "$T/t2" ROLE=validator TLS_PROXY="$proxy" TLS_DOMAIN=chain.example.org TLS_ACME_EMAIL=ops@example.org)
+  [ "$code" = 1 ] && [ ! -s "$T/log" ] && [ ! -e "$CADDY_LOG" ] && expect "tls: TLS_PROXY=$proxy refuses" "$(cat "$T/out")" "TLS_PROXY must be caddy, fly or empty" || bad "tls: TLS_PROXY=$proxy exited $code: $(cat "$T/out")"
+done
+# A port caddy can't listen on as the node's user, or that isn't one.
+for port in https 0 80 443 1023 65536 99999 08443 844300 "8443 " -1; do
+  code=$(tls_entry "$T/t2" ROLE=validator VALIDATOR_KEY_B64="$KEY_B64" TLS_DOMAIN=chain.example.org TLS_ACME_EMAIL=ops@example.org TLS_INTERNAL_PORT="$port")
+  [ "$code" = 1 ] && [ ! -s "$T/log" ] && [ ! -e "$CADDY_LOG" ] && [ ! -e "$T/t2/home" ] && expect "tls: TLS_INTERNAL_PORT=$port refuses" "$(cat "$T/out")" "TLS_INTERNAL_PORT must be a port from 1024 to 65535" || bad "tls: TLS_INTERNAL_PORT=$port exited $code: $(cat "$T/out")"
+done
+# A restart pause of 0 would start a failing caddy again in a tight loop.
+for secs in 0 -1 soon 1.5 00; do
+  code=$(tls_entry "$T/t2" ROLE=validator VALIDATOR_KEY_B64="$KEY_B64" TLS_DOMAIN=chain.example.org TLS_ACME_EMAIL=ops@example.org TLS_RESTART_SECS="$secs")
+  [ "$code" = 1 ] && [ ! -s "$T/log" ] && [ ! -e "$CADDY_LOG" ] && [ ! -e "$T/t2/home" ] && expect "tls: TLS_RESTART_SECS=$secs refuses" "$(cat "$T/out")" "must be whole seconds from 1 to 999" || bad "tls: TLS_RESTART_SECS=$secs exited $code: $(cat "$T/out")"
+done
+code=$(tls_entry "$T/t2" ROLE=validator VALIDATOR_KEY_B64="$KEY_B64" TLS_DOMAIN=chain.example.org TLS_ACME_EMAIL=ops@example.org TLS_STOP_SECS=0)
+[ "$code" = 1 ] && [ ! -s "$T/log" ] && [ ! -e "$CADDY_LOG" ] && expect "tls: TLS_STOP_SECS=0 refuses" "$(cat "$T/out")" "must be whole seconds from 1 to 999" || bad "tls: TLS_STOP_SECS=0 exited $code: $(cat "$T/out")"
+# The domain and the contact go into caddy's configuration verbatim: one name, one address.
+for domain in "chain.example.org other.example.org" "chain.example.org {" "https://chain.example.org" "chain.example.org:443" "*.example.org" ".example.org" "example.org." "-x.example.org" "a..b"; do
+  code=$(tls_entry "$T/t2" ROLE=validator VALIDATOR_KEY_B64="$KEY_B64" TLS_DOMAIN="$domain" TLS_ACME_EMAIL=ops@example.org)
+  [ "$code" = 1 ] && [ ! -s "$T/log" ] && [ ! -e "$CADDY_LOG" ] && [ ! -e "$T/t2/home" ] && expect "tls: TLS_DOMAIN=$domain refuses" "$(cat "$T/out")" "TLS_DOMAIN must be one host name" || bad "tls: TLS_DOMAIN=$domain exited $code: $(cat "$T/out")"
+done
+for email in ops "ops@" "@example.org" "a@b@c" "ops@example.org }" "ops@example.org other@example.org"; do
+  code=$(tls_entry "$T/t2" ROLE=validator VALIDATOR_KEY_B64="$KEY_B64" TLS_DOMAIN=chain.example.org TLS_ACME_EMAIL="$email")
+  [ "$code" = 1 ] && [ ! -s "$T/log" ] && [ ! -e "$CADDY_LOG" ] && [ ! -e "$T/t2/home" ] && expect "tls: TLS_ACME_EMAIL=$email refuses" "$(cat "$T/out")" "TLS_ACME_EMAIL must be one plain email address" || bad "tls: TLS_ACME_EMAIL=$email exited $code: $(cat "$T/out")"
+done
+
+# A caddy that crashes is started again, and the node is none the wiser: its exit codes pass
+# through, and a deliberate stop still stays down.
+code=$(tls_entry "$T/t3" ROLE=validator VALIDATOR_KEY_B64="$KEY_B64" TLS_DOMAIN=chain.example.org TLS_ACME_EMAIL=ops@example.org FAKE_CADDY_EXIT=1 STUB_SLEEP=3)
+[ "$code" = 0 ] && expect "tls: a crashing caddy: the node runs on" "$(log)" "run --home $T/t3/home --bind :: | key_env=" || bad "tls: crashing caddy: node exited $code: $(cat "$T/out")"
+[ "$(wc -l < "$CADDY_LOG" | tr -d ' ')" -ge 2 ] && ok "tls: a crashing caddy is started again" || bad "tls: caddy restarts: $(clog)"
+expect "tls: and says the node isn't affected" "$(cat "$T/out")" "caddy exited 1: starting it again"
+code=$(tls_entry "$T/t3" ROLE=validator TLS_DOMAIN=chain.example.org TLS_ACME_EMAIL=ops@example.org FAKE_CADDY_EXIT=1 STUB_EXIT=3)
+[ "$code" = 3 ] && ok "tls: a crashing caddy: the node's crash code still passes through" || bad "tls: crashing caddy, node crash exited $code"
+code=$(tls_entry "$T/t3" ROLE=validator TLS_DOMAIN=chain.example.org TLS_ACME_EMAIL=ops@example.org STUB_EXIT=14 STUB_SLEEP=1)
+[ "$code" = 14 ] && caddies_gone && ok "tls: the node's exit code passes through, and caddy stops with it" || bad "tls: node exit 14 with caddy exited $code"
+# tls_stays_down WHAT [VAR=value …]: with caddy as given, a node that exits 10 still idles.
+tls_stays_down() {
+  local what=$1; shift
+  rm -f "$CADDY_LOG" "$CADDY_LOG.pids"
+  (env -i PATH="$T/cbin:$PATH" BLOCKULA_DATA="$T/t3" BLOCKULA_ETC="$T/etc" BLOCKULA_BIN="$T/blockula" STUB_LOG="$T/log" STUB_EXIT=10 ROLE=validator \
+    CADDY_LOG="$CADDY_LOG" TLS_CADDYFILE="$T/Caddyfile" TLS_RESTART_SECS=1 TLS_PROXY=caddy TLS_DOMAIN=chain.example.org TLS_ACME_EMAIL=ops@example.org "$@" \
+    ${ENTRY_SH:-sh} deploy/entrypoint.sh > "$T/out-tls" 2>&1) &
+  local idle=$!
+  sleep 2
+  if kill -0 "$idle" 2>/dev/null; then
+    kill -TERM "$idle"; wait "$idle" && ok "tls: $what: exit 10 idles instead of exiting, and stops cleanly" || bad "tls: $what: exit 10 idle exited $? on TERM"
+  else
+    bad "tls: $what: exit 10 didn't idle: $(cat "$T/out-tls")"
+  fi
+  expect "tls: $what: says why it stays down" "$(cat "$T/out-tls")" "blockula exited 10: staying down, it reached --halt-height"
+  [ -s "$CADDY_LOG" ] && caddies_gone && ok "tls: $what: stopping the idle machine stops caddy" || bad "tls: $what: caddy after the stop: $(clog)"
+}
+tls_stays_down "a running caddy"
+tls_stays_down "a crashing caddy" FAKE_CADDY_EXIT=1
+# The stop arrived during the pause before caddy's next start: the pause ends with it (a `sleep`
+# left behind would be this one, 937 s long).
+tls_stays_down "a caddy waiting to be started again" FAKE_CADDY_EXIT=1 TLS_RESTART_SECS=937
+if running "sleep 937"; then bad "tls: the pause before caddy's restart outlived the entrypoint"; else ok "tls: the pause before caddy's restart ends with the entrypoint"; fi
+
+# The machine is stopped while the node and caddy both run: both are told at once, and the
+# entrypoint (process 1 in the machine: what's left when it exits is killed mid-step) exits only
+# once caddy has. Asked the moment it returns, no caddy is running, though this one takes a second
+# to go (one that went at once would be gone whether or not anything waited for it).
+# tls_stopped WHAT ROLE WANT_CODE MAX_SECS [VAR=value …]
+tls_stopped() {
+  local what=$1 role=$2 want=$3 max=$4 ep tries=100 code=0 t0 took; shift 4
+  rm -f "$CADDY_LOG" "$CADDY_LOG.pids"; : > "$T/log"
+  (exec env -i PATH="$T/cbin:$PATH" BLOCKULA_DATA="$T/t6-$role" BLOCKULA_ETC="$T/etc" BLOCKULA_BIN="$T/blockula" STUB_LOG="$T/log" STUB_SLEEP=613 ROLE="$role" "$key_var=$KEY_B64" \
+    CADDY_LOG="$CADDY_LOG" TLS_CADDYFILE="$T/Caddyfile" TLS_RESTART_SECS=1 TLS_PROXY=caddy TLS_DOMAIN=chain.example.org TLS_ACME_EMAIL=ops@example.org "$@" \
+    ${ENTRY_SH:-sh} deploy/entrypoint.sh > "$T/out-stop" 2>&1) &
+  ep=$!
+  # Both are up: the node logged its start (for the public node, its join), caddy its pid.
+  while { [ ! -s "$CADDY_LOG.pids" ] || ! grep -qE '^(run|join) ' "$T/log"; } && [ "$tries" -gt 0 ]; do sleep 0.1; tries=$((tries - 1)); done
+  if [ "$tries" = 0 ] || ! kill -0 "$ep" 2>/dev/null; then bad "tls: $what: the node and caddy didn't both start: $(cat "$T/out-stop")"; kill "$ep" 2>/dev/null || true; return; fi
+  sleep 0.3 # (the stand-ins have reached their sleeps)
+  t0=$(date +%s)
+  kill -TERM "$ep"; wait "$ep" || code=$?
+  if caddies_gone; then ok "tls: $what: caddy is gone by the time the entrypoint exits"; else bad "tls: $what: the entrypoint exited with caddy still running: $(cat "$T/out-stop")"; fi
+  took=$(($(date +%s) - t0))
+  [ "$code" = "$want" ] && ok "tls: $what: the entrypoint exits $want" || bad "tls: $what: exited $code, not $want: $(cat "$T/out-stop")"
+  [ "$took" -le "$max" ] && ok "tls: $what: within ${max}s" || bad "tls: $what: took ${took}s"
+  if running "sleep 613"; then bad "tls: $what: the node outlived the entrypoint"; else ok "tls: $what: the node is gone too"; fi
+}
+tls_stopped "TERM to a validator" validator 0 4 FAKE_CADDY_STOP_SECS=1
+tls_stopped "TERM to the public node" rpc 0 4 FAKE_CADDY_STOP_SECS=1
+# A caddy that doesn't go when told is killed after TLS_STOP_SECS: it can't hold the entrypoint's
+# exit (and so the node's restart) back for longer.
+tls_stopped "TERM with a caddy that ignores it" validator 0 6 FAKE_CADDY_STUBBORN=1 TLS_STOP_SECS=2
+code=$(tls_entry "$T/t3" ROLE=validator TLS_DOMAIN=chain.example.org TLS_ACME_EMAIL=ops@example.org FAKE_CADDY_STUBBORN=1 TLS_STOP_SECS=1 STUB_EXIT=3 STUB_SLEEP=1)
+[ "$code" = 3 ] && caddies_gone && ok "tls: a caddy that ignores TERM: the node's crash code still passes through, and caddy is killed first" || bad "tls: stubborn caddy, node crash exited $code: $(cat "$T/out")"
+# An image without caddy, or without its Caddyfile: the node runs, and the log says what's missing.
+: > "$T/log"
+code=$(entry "$T/t4" ROLE=validator VALIDATOR_KEY_B64="$KEY_B64" CADDY="$T/no-such-caddy" TLS_PROXY=caddy TLS_DOMAIN=chain.example.org TLS_ACME_EMAIL=ops@example.org)
+[ "$code" = 0 ] && expect "tls: no caddy in the image: the node runs without it" "$(log)" "run --home $T/t4/home" || bad "tls: no caddy exited $code: $(cat "$T/out")"
+expect "tls: and it says so" "$(cat "$T/out")" "running the node without TLS"
+code=$(tls_entry "$T/t4" ROLE=validator TLS_CADDYFILE="$T/no-such-Caddyfile" TLS_DOMAIN=chain.example.org TLS_ACME_EMAIL=ops@example.org)
+[ "$code" = 0 ] && [ ! -e "$CADDY_LOG" ] && expect "tls: no Caddyfile: the node runs without caddy" "$(cat "$T/out")" "running the node without TLS" || bad "tls: no Caddyfile exited $code: $(cat "$T/out")"
+# The public node: beside caddy it's a child (so both stop together), with the same arguments.
+code=$(tls_entry "$T/t5" ROLE=rpc GENESIS_HASH="$H" CHECKPOINT="12:$H" TLS_DOMAIN=rpc.example.org TLS_ACME_EMAIL=ops@example.org STUB_SLEEP=1 STUB_EXIT=7 "$key_var=leaked")
+[ "$code" = 7 ] && expect "tls: rpc: joins as without it" "$(log)" "join --genesis $T/etc/genesis.json --genesis-hash $H --checkpoint 12:$H --home $T/t5/full --port 7171 --bind ::" || bad "tls: rpc exited $code: $(cat "$T/out")"
+expect "tls: rpc: caddy fronts the rpc's port" "$(clog)" "domain=rpc.example.org email=ops@example.org port=8443 storage=$T/t5/caddy upstream=127.0.0.1:7171"
+caddies_gone && ok "tls: rpc: caddy stops when the node exits" || bad "tls: rpc: a caddy outlived the entrypoint"
+refute "tls: rpc: neither caddy nor the node sees a validator secret" "$(clog)$(log)" "key_env=set"
+
 # ---- the machine configurations launch.sh deploys ----
 
 PREFIX=blockula RPC_APP=blockula-testnet N=4 REGIONS=(iad sjc fra ams) RPC_REGION=iad NET=/home/op/net P2P_PORT=30300 HTTP_PORT=7070 RPC_PORT=7171
@@ -170,6 +379,181 @@ if "$PY" -c "import tomllib" 2>/dev/null; then
   done
 else
   echo "(python3 has no tomllib here: TOML syntax not checked)"
+fi
+
+# ---- the machine configuration host-chain.sh deploys ----
+
+# shellcheck source=deploy/host-chain-config.sh
+source deploy/host-chain-config.sh
+# hosted [VAR=value …]: host-chain.sh's fly.toml for those settings (TLS_PROXY settled as it does).
+hosted() {
+  (
+    APP=blockula-chain REGION=iad VERSION=v1.0.15 SHA256=$H DOMAIN=chain.example.org HOSTED_DIR=/home/op/hosted VM_MEMORY=512mb
+    PEER_HTTP="" PULSE_EXCLUDE="" TLS_PROXY="" TLS_ACME_EMAIL=""
+    for kv in "$@"; do export "${kv?}"; done
+    host_chain_tls_settings && host_chain_toml
+  )
+}
+# toml_is <toml> <python expression over d>: the parsed configuration satisfies it.
+toml_is() { printf '%s\n' "$1" | "$PY" -c "import sys, tomllib; d = tomllib.loads(sys.stdin.read()); s = d['services']; sys.exit(0 if ($2) else 1)"; }
+c=$(hosted TLS_ACME_EMAIL=ops@example.org) || bad "hosted config: refused: $c"
+expect "hosted config: caddy terminates TLS unless told otherwise" "$c" 'TLS_PROXY = "caddy"'
+expect "hosted config: caddy's certificate is for the domain" "$c" 'TLS_DOMAIN = "chain.example.org"'
+expect "hosted config: caddy's ACME contact" "$c" 'TLS_ACME_EMAIL = "ops@example.org"'
+expect "hosted config: 443 is passed through with a PROXY v2 header" "$c" 'handlers = ["proxy_proto"]
+    proxy_proto_options = { version = "v2" }'
+refute "hosted config: Fly doesn't terminate TLS" "$c" '"tls"'
+expect "hosted config: rate limits still read Fly-Client-IP" "$c" 'CLIENT_IP_HEADER = "fly-client-ip"'
+refute "hosted config: no reference to the key's secret" "$c" "VALIDATOR_KEY"
+if "$PY" -c "import tomllib" 2>/dev/null; then
+  toml_is "$c" "len(s) == 3 and [x['internal_port'] for x in s] == [7070, 8443, 30300]" && ok "hosted config: three services: the node's HTTP, caddy, p2p" || bad "hosted config: services: $c"
+  toml_is "$c" "s[1]['ports'] == [{'port': 443, 'handlers': ['proxy_proto'], 'proxy_proto_options': {'version': 'v2'}}]" && ok "hosted config: 443 → 8443, proxy_proto v2, nothing else" || bad "hosted config: 443: $c"
+  toml_is "$c" "s[0]['ports'] == [{'port': 80, 'handlers': ['http'], 'force_https': True}, {'port': 7070, 'handlers': ['http']}]" && ok "hosted config: 80 and 7070 are still Fly's HTTP handler, to the node" || bad "hosted config: 80/7070: $c"
+  toml_is "$c" "s[0]['http_checks'] == [{'path': '/api/status', 'interval': '30s', 'timeout': '5s', 'grace_period': '60s'}] and all('http_checks' not in x and 'tcp_checks' not in x for x in s[1:]) and 'checks' not in d and 'http_service' not in d" \
+    && ok "hosted config: the only health check is the node's /api/status on 7070 (caddy can't restart the machine)" || bad "hosted config: checks: $c"
+  toml_is "$c" "s[2]['ports'] == [{'port': 30300}] and d['metrics'] == {'port': 7070, 'path': '/metrics'}" && ok "hosted config: p2p and metrics unchanged" || bad "hosted config: p2p/metrics: $c"
+  toml_is "$c" "all(x['auto_stop_machines'] == 'off' and x['auto_start_machines'] is False and x['min_machines_running'] == 1 for x in s)" && ok "hosted config: no service ever stops the machine" || bad "hosted config: auto stop: $c"
+  toml_is "$c" "d['env']['HTTP_PORT'] == '7070' and d['env']['ROLE'] == 'validator' and 'PEER_HTTP' not in d['env']" && ok "hosted config: the node's settings unchanged" || bad "hosted config: env: $c"
+else
+  echo "(python3 has no tomllib here: the hosted configuration's structure not checked)"
+fi
+c=$(hosted TLS_ACME_EMAIL=ops@example.org PEER_HTTP="http://v2.example.org:7070" PULSE_EXCLUDE="a.boo b.boo")
+expect "hosted config: PEER_HTTP" "$c" 'PEER_HTTP = "http://v2.example.org:7070"'
+expect "hosted config: PULSE_EXCLUDE" "$c" 'PULSE_EXCLUDE = "a.boo b.boo"'
+# TLS_PROXY=fly: the configuration from before caddy, byte for byte (the way back).
+f=$(hosted TLS_PROXY=fly PEER_HTTP="http://v2.example.org:7070")
+refute "hosted config: TLS_PROXY=fly sets nothing for caddy" "$f" "TLS_"
+refute "hosted config: TLS_PROXY=fly: no service for caddy" "$f" "8443"
+refute "hosted config: TLS_PROXY=fly: no PROXY header" "$f" "proxy_proto"
+expect "hosted config: TLS_PROXY=fly: Fly terminates TLS on 443, to the node" "$f" '  internal_port = 7070
+  protocol = "tcp"
+  auto_stop_machines = "off"
+  auto_start_machines = false
+  min_machines_running = 1
+  [[services.ports]]
+    port = 443
+    handlers = ["tls", "http"]
+  [[services.ports]]
+    port = 80
+    handlers = ["http"]
+    force_https = true
+  [[services.ports]]
+    port = 7070
+    handlers = ["http"]
+  [[services.http_checks]]
+    path = "/api/status"'
+[ "$(printf '%s\n' "$f" | cksum)" = "618069893 1475" ] && ok "hosted config: TLS_PROXY=fly is the configuration host-chain.sh deployed before caddy, unchanged" || bad "hosted config: TLS_PROXY=fly changed ($(printf '%s\n' "$f" | cksum)): $f"
+if "$PY" -c "import tomllib" 2>/dev/null; then
+  for cfg in "$c" "$f"; do
+    printf '%s\n' "$cfg" | "$PY" -c "import sys, tomllib; tomllib.loads(sys.stdin.read())" && ok "hosted config parses as TOML" || bad "hosted config isn't TOML: $cfg"
+  done
+fi
+# What it needs is asked for before anything else happens.
+out=$(hosted 2>&1) && bad "hosted config: no TLS_ACME_EMAIL was accepted" || expect "hosted config: caddy needs TLS_ACME_EMAIL" "$out" "TLS_ACME_EMAIL is required"
+for email in "ops" "ops@" "@example.org" "a@b@c" 'ops@example.org" X = "1' "ops@example.org other@example.org"; do
+  out=$(hosted TLS_ACME_EMAIL="$email" 2>&1) && bad "hosted config: TLS_ACME_EMAIL=$email was accepted" || expect "hosted config: TLS_ACME_EMAIL=$email refuses" "$out" "one plain email address"
+done
+out=$(hosted TLS_PROXY=nginx TLS_ACME_EMAIL=ops@example.org 2>&1) && bad "hosted config: TLS_PROXY=nginx was accepted" || expect "hosted config: an unknown TLS_PROXY refuses" "$out" "TLS_PROXY is caddy"
+# DOMAIN goes into the machine's configuration and caddy's verbatim: one host name, either way.
+for domain in 'chain.example.org" X = "1' "chain.example.org other.example.org" "chain.example.org {" "https://chain.example.org" "chain.example.org/x" "chain.example.org:443" "*.example.org" ".example.org" "example.org." "-x.example.org" "a..b" localhost ""; do
+  for proxy in caddy fly; do
+    out=$(hosted TLS_PROXY=$proxy TLS_ACME_EMAIL=ops@example.org DOMAIN="$domain" 2>&1) && bad "hosted config: DOMAIN=$domain was accepted (TLS_PROXY=$proxy)" || expect "hosted config: DOMAIN=$domain refuses (TLS_PROXY=$proxy)" "$out" "DOMAIN is a bare host name"
+  done
+done
+c=$(hosted TLS_ACME_EMAIL=ops@example.org DOMAIN=My-Chain.example.org) && expect "hosted config: a host name with a hyphen and capitals is one" "$c" 'TLS_DOMAIN = "My-Chain.example.org"' || bad "hosted config: DOMAIN=My-Chain.example.org refused: $c"
+# host-chain.sh itself refuses before it looks for a tool, fetches a release or touches Fly.
+mkdir -p "$T/nofly"
+printf '#!/bin/sh\necho "called: $0 $*" >> "%s"\nexit 1\n' "$T/nofly/calls" > "$T/nofly/fly"
+chmod +x "$T/nofly/fly"; for t in gh blockula; do cp "$T/nofly/fly" "$T/nofly/$t"; done
+code=0
+env -i PATH="$T/nofly:$PATH" HOME="$T" NAME=Chain TOKEN=CHN CHAIN_ID=chain-1 DOMAIN=chain.example.org bash deploy/host-chain.sh > "$T/host.out" 2>&1 || code=$?
+[ "$code" != 0 ] && [ ! -e "$T/nofly/calls" ] && expect "host-chain: without TLS_ACME_EMAIL it stops before calling anything" "$(cat "$T/host.out")" "TLS_ACME_EMAIL is required" || bad "host-chain: no TLS_ACME_EMAIL (exit $code): $(cat "$T/host.out") $(cat "$T/nofly/calls" 2>/dev/null)"
+# It deploys the configuration checked above, and nothing else writes one.
+expect "host-chain: deploys host_chain_toml's configuration" "$(cat deploy/host-chain.sh)" 'host_chain_toml > "$work/fly.toml"'
+[ "$(grep -c 'fly.toml' deploy/host-chain.sh)" = 2 ] && ok "host-chain: one fly.toml, written once and deployed" || bad "host-chain: fly.toml is named $(grep -c 'fly.toml' deploy/host-chain.sh) times"
+
+# ---- the hosted image's build context ----
+
+# deploy/hosted/Dockerfile is built from a context of the files it names and nothing else (never
+# the working tree). Every script that builds it puts each file the Dockerfile copies there.
+needs=$(sed -nE 's/^COPY (deploy\/[^ ]+) .*/\1/p' deploy/hosted/Dockerfile | sort)
+[ "$needs" = "deploy/entrypoint.sh
+deploy/hosted/Caddyfile" ] && ok "hosted image: copies the entrypoint and the Caddyfile from its context" || bad "hosted image: copies $needs"
+for f in deploy/host-chain.sh deploy/host-validator.sh; do
+  # The script's own lines that fill the context, run against a scratch directory.
+  ctx=$T/ctx-$(basename "$f")
+  (here=$PWD/deploy repo=$PWD work=$T/ctxwork-$(basename "$f"); mkdir -p "$work"; eval "$(grep -E '^(ctx=|install -d "\$ctx|cp ".*"\$ctx)' "$f")"; mv "$ctx" "$T/ctx-$(basename "$f")")
+  missing=""
+  for n in $needs deploy/hosted/Dockerfile; do [ -f "$ctx/$n" ] && cmp -s "$n" "$ctx/$n" || missing="$missing $n"; done
+  [ -z "$missing" ] && ok "$f: its build context has every file the hosted image copies" || bad "$f: its build context lacks$missing"
+  [ "$(cd "$ctx" && find . -type f | wc -l | tr -d ' ')" = 3 ] && ok "$f: and nothing else" || bad "$f: its build context holds $(cd "$ctx" && find . -type f | tr '\n' ' ')"
+done
+
+# ---- the hosted image's Caddyfile ----
+
+# What its comments promise, held here because a wrong line fails only in production: the PROXY
+# header is read before TLS, only private networks may send one (one from anywhere else closes the
+# connection), the hybrid group comes first with classical X25519 behind it, the client address
+# replaces Fly-Client-IP (a `-Fly-Client-IP` beside the set would run after it and strip the
+# header: every client would share one rate limit), Caddy takes neither port 80 nor UDP, a stop
+# is over inside Fly's 5 seconds, and no connection is held open for nothing.
+cf=$(grep -v '^[[:space:]]*#' deploy/hosted/Caddyfile)
+wrappers=$(printf '%s\n' "$cf" | awk '/listener_wrappers \{/ {on = 1; next} on && /^\t\t\}/ {on = 0} on && /^\t\t\t[a-z_]+/ {print $1}' | tr '\n' ' ')
+[ "$wrappers" = "proxy_protocol tls " ] && ok "Caddyfile: the PROXY header is unwrapped before TLS" || bad "Caddyfile: listener wrappers are: $wrappers"
+allowed=$(printf '%s\n' "$cf" | awk '$1 == "allow" {for (i = 2; i <= NF; i++) print $i}' | sort | tr '\n' ' ')
+[ "$allowed" = "10.0.0.0/8 127.0.0.0/8 172.16.0.0/12 192.168.0.0/16 ::1/128 fd00::/8 fe80::/10 " ] && ok "Caddyfile: only private networks and loopback may send a PROXY header" || bad "Caddyfile: PROXY headers allowed from: $allowed"
+expect "Caddyfile: a PROXY header from anywhere else closes the connection" "$cf" "fallback_policy reject"
+expect "Caddyfile: the comment owns up to the organization's private network being inside that list" "$(cat deploy/hosted/Caddyfile)" "isn't a boundary inside the Fly organization's private network"
+grace=$(printf '%s\n' "$cf" | awk '$1 == "grace_period" {print $2}')
+case "$grace" in [1-4]s) ok "Caddyfile: a stop closes connections after $grace, inside Fly's 5 s before SIGKILL" ;; *) bad "Caddyfile: grace_period is '$grace', not under 5s" ;; esac
+timeouts=$(printf '%s\n' "$cf" | awk '/^\t\ttimeouts \{/ {on = 1; next} on && /^\t\t\}/ {on = 0} on {print $1 "=" $2}' | sort | tr '\n' ' ')
+[ "$timeouts" = "idle=2m read_body=2m read_header=10s write=10m " ] && ok "Caddyfile: every server timeout is set (a slow request head 10 s; bodies and answers minutes)" || bad "Caddyfile: server timeouts are: $timeouts"
+expect "Caddyfile: the TLS-ALPN challenge's port is named (443 isn't caddy's in the machine)" "$cf" 'alt_tlsalpn_port {$TLS_INTERNAL_PORT:8443}'
+expect "Caddyfile: X25519MLKEM768 first, classical X25519 next" "$cf" "curves x25519mlkem768 x25519 "
+expect "Caddyfile: the node's rate-limit header is the PROXY header's client address" "$cf" "header_up Fly-Client-IP {remote_host}"
+refute "Caddyfile: nothing deletes that header after it's set" "$cf" "header_up -"
+expect "Caddyfile: ACME over TLS-ALPN only (port 80 stays Fly's)" "$cf" "disable_http_challenge"
+expect "Caddyfile: no HTTP/3 (no UDP service)" "$cf" "protocols h1 h2"
+expect "Caddyfile: no admin API" "$cf" "admin off"
+expect "Caddyfile: listens where the entrypoint says" "$cf" 'https_port {$TLS_INTERNAL_PORT:8443}'
+expect "Caddyfile: proxies to the node the entrypoint names" "$cf" 'reverse_proxy {$TLS_UPSTREAM:127.0.0.1:7070}'
+[ "$HOST_CHAIN_TLS_PORT" = 8443 ] && ok "Caddyfile: Fly's 443 goes to the port caddy listens on" || bad "host-chain-config.sh sends 443 to $HOST_CHAIN_TLS_PORT, not 8443"
+# The image's build has its Caddy read the file, with stand-ins for what the entrypoint sets.
+expect "hosted image: the build has caddy read the Caddyfile" "$(cat deploy/hosted/Dockerfile)" 'RUN TLS_DOMAIN=build.invalid TLS_ACME_EMAIL=build@build.invalid \
+    caddy adapt --config /etc/caddy/Caddyfile --adapter caddyfile > /dev/null'
+# With a real caddy at hand (scripts/install-caddy.sh puts the image's on PATH), it reads the file
+# here too, as the build does and as the entrypoint starts it, and what it makes of the file is
+# what the comments say. Without one, the checks above are what run.
+if command -v caddy >/dev/null 2>&1; then
+  # adapted [VAR=value …]: the JSON caddy makes of the Caddyfile with only those variables set.
+  adapted() { env -i PATH="$PATH" HOME="$T" "$@" caddy adapt --config deploy/hosted/Caddyfile --adapter caddyfile 2>"$T/adapt.err"; }
+  adapted TLS_DOMAIN=build.invalid TLS_ACME_EMAIL=build@build.invalid > /dev/null \
+    && ok "Caddyfile: $(caddy version | cut -d' ' -f1) accepts it with the image build's stand-ins" || bad "Caddyfile: caddy refuses it at build time: $(cat "$T/adapt.err")"
+  if j=$(adapted TLS_DOMAIN=chain.example.org TLS_ACME_EMAIL=ops@example.org TLS_STORAGE="$T/caddy-store" TLS_INTERNAL_PORT=9443 TLS_UPSTREAM='[::1]:7333'); then
+    ok "Caddyfile: caddy accepts it with the entrypoint's variables"
+    expect "caddy: listens on TLS_INTERNAL_PORT alone" "$j" '"listen":[":9443"]'
+    expect "caddy: answers TLS-ALPN-01 on that port" "$j" '"tls-alpn":{"alternate_port":9443}'
+    expect "caddy: the HTTP challenge is off" "$j" '"http":{"alternate_port":8480,"disabled":true}'
+    expect "caddy: a PROXY header from outside the list is refused" "$j" '"fallback_policy":"REJECT"'
+    expect "caddy: the PROXY header is read before TLS" "$j" '"wrapper":"proxy_protocol"},{"wrapper":"tls"}]'
+    expect "caddy: the certificate is for TLS_DOMAIN" "$j" '"subjects":["chain.example.org"]'
+    expect "caddy: the ACME account's contact is TLS_ACME_EMAIL" "$j" '"email":"ops@example.org"'
+    expect "caddy: the certificate store is TLS_STORAGE" "$j" "\"root\":\"$T/caddy-store\""
+    expect "caddy: proxies to TLS_UPSTREAM" "$j" '"dial":"[::1]:7333"'
+    expect "caddy: sets the node's rate-limit header from the connection's address" "$j" '"set":{"Fly-Client-Ip":["{http.request.remote.host}"]}'
+    expect "caddy: the hybrid group first" "$j" '"curves":["x25519mlkem768","x25519","secp256r1","secp384r1"]'
+    expect "caddy: a stop takes 3 s at most" "$j" '"grace_period":3000000000'
+    for t in '"read_header_timeout":10000000000' '"read_timeout":120000000000' '"write_timeout":600000000000' '"idle_timeout":120000000000'; do
+      expect "caddy: server timeout ${t%%:*}" "$j" "$t"
+    done
+    expect "caddy: h1 and h2 only" "$j" '"protocols":["h1","h2"]'
+    expect "caddy: no admin API" "$j" '"admin":{"disabled":true'
+  else
+    bad "Caddyfile: caddy refuses it: $(cat "$T/adapt.err")"
+  fi
+  adapted TLS_ACME_EMAIL=ops@example.org TLS_DOMAIN='chain.example.org {' > /dev/null && bad "Caddyfile: a TLS_DOMAIN that isn't a host name was adapted (the entrypoint's check is all that stops it)" || ok "Caddyfile: caddy itself refuses a TLS_DOMAIN with a brace in it"
+else
+  echo "(no caddy here: the Caddyfile isn't read by one; scripts/install-caddy.sh <dir> gets the image's)"
 fi
 
 # ---- launch.sh and set-github-token.sh, against a stand-in fly ----

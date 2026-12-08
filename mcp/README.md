@@ -158,6 +158,7 @@ The checks add up: each refuses a release it fails. The result lists what was ve
 | `BLOCKULA_BIN` | of `~/.blockula/bin/blockula` (`blockula release install`, checked against the pinned key) and `~/.blockula/mcp-bin/blockula` (`install_node`), the one whose `--version` is this MCP's, the first if both or neither are; else `blockula` | node binary used by `start_dev_node` / `summon_chain` (they say which ran, and when it isn't this MCP's version) |
 | `BLOCKULA_REQUIRE_VERIFY` | unset | `1`: `install_node` refuses a release it can only checksum, and with a release key id requires provenance too |
 | `BLOCKULA_RELEASE_KEY_ID` | built in after the key ceremony | release signing key id to trust (must agree with the built-in one and the pin) |
+| `BLOCKULA_REVOKED_KEY_IDS` | unset | release key ids you know are revoked (commas or spaces), from a channel GitHub doesn't control: `install_node` refuses a release key in it, or in `~/.blockula/revoked-release-keys` (written by `blockula release pin --revocation`). It fetches no revocation list itself |
 
 A bad value in any of them (a cap that isn't an amount, a duration out of range) doesn't stop the server: every tool answers with the configuration error.
 

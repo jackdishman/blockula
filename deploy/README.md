@@ -2,23 +2,44 @@
 
 ## One hosted chain: `deploy/host-chain.sh`
 
-`deploy/host-chain.sh` hosts one chain on Fly.io: a single validator that serves the chain's explorer and passkey wallet over HTTPS at a domain of your own, and takes outside validators on its p2p port. It's how the project runs its demo chain, **Blockula** at [demo.blockula.app](https://demo.blockula.app), and the way to host a chain for another project.
+`deploy/host-chain.sh` hosts one chain on Fly.io: a single validator that serves the chain's explorer and passkey wallet over HTTPS at a domain of your own, and takes outside validators on its p2p port. Its HTTPS offers the hybrid post-quantum key exchange `X25519MLKEM768` first ([docs/PQ-TRANSPORT.md](../docs/PQ-TRANSPORT.md#hosted-chains-caddy-in-the-machine)). It's how the project runs its demo chain, **Blockula** at [demo.blockula.app](https://demo.blockula.app), and the way to host a chain for another project.
 
 ```bash
 NAME=Blockula TOKEN=FANG CHAIN_ID=blockula-demo DOMAIN=demo.blockula.app \
   DESCRIPTION="Blockula's demo chain: make a wallet with Face ID, take coins from the faucet, send some to a friend." \
+  TLS_ACME_EMAIL=you@example.org \
   deploy/host-chain.sh
 ```
 
+`TLS_ACME_EMAIL` is required: the contact address of the Let's Encrypt account that issues the domain's certificate (expiry and policy notices go there). The script refuses before it fetches or changes anything without it.
+
 What it sets up, each step skipped once done (re-run it to upgrade to a newer release):
 
-1. **The release, verified.** It checks the release archive's build provenance (`gh attestation verify`) and its line in `checksums.txt`, and the image build (`deploy/hosted/Dockerfile`) refuses any other bytes. The image runs the published binary, wallet included; the build context is two files, never the working tree.
+1. **The release, verified.** It checks the release archive's build provenance (`gh attestation verify`) and its line in `checksums.txt`, and the image build (`deploy/hosted/Dockerfile`) refuses any other bytes. The image runs the published binary, wallet included; the build context is three files (the Dockerfile, `deploy/entrypoint.sh` and `deploy/hosted/Caddyfile`), never the working tree. The image also carries Caddy 2.11.9, fetched as its official release archive and refused unless it has the pinned SHA-256, and the build has that Caddy read `deploy/hosted/Caddyfile` (`caddy adapt`), so a configuration it doesn't accept fails the build, before anything is deployed.
 2. **The chain, made once.** `blockula create --reach internet --host DOMAIN --no-start` writes `genesis.json` and `validator.key` to `~/.config/blockula/hosted/<chain id>` (mode 700). It never makes a second genesis or key for a chain id.
 3. **One app on Fly:** one `shared-cpu-1x` machine (512 MB plus 512 MB swap), a 3 GB volume, a dedicated IPv4 (p2p is raw TCP, which Fly's shared IPv4 doesn't carry) and an IPv6. HTTPS on 443, plain HTTP on 7070 (the address the genesis publishes for nodes that sync from it), p2p on 30300. Rate limits read `Fly-Client-IP`.
+   - **443** passes through Fly as raw TCP (with a PROXY v2 header carrying the client's address) to **Caddy in the machine** on 8443, which terminates TLS (`X25519MLKEM768` first, then X25519 and the other classical groups), gets and renews the certificate itself (Let's Encrypt, TLS-ALPN-01, kept on the volume in `/data/caddy`), sets `Fly-Client-IP` from the PROXY header and hands requests to the node on `127.0.0.1:7070`. Caddy's certificate is for the domain alone: `https://<app>.fly.dev` no longer answers (`http://<app>.fly.dev:7070` does).
+   - **80** (redirected to HTTPS) and **7070** still go through Fly's HTTP handler straight to the node.
+   - The machine's only health check is the node's `/api/status` on 7070. Caddy runs beside the node (`deploy/entrypoint.sh`, as the same unprivileged user), is restarted if it exits, and can't restart or stop the validator: if HTTPS fails, the chain and port 7070 keep going. A stop tells both at once and waits for both.
+   - Rate limits trust the Fly organization: a machine on its private network can reach the node on 7070 (and Caddy on 8443) directly and name any client address. That was so before Caddy and still is; keep the chain's app in an organization whose other apps you'd trust with that.
 4. **The key leaves Fly's secrets.** It's staged as `VALIDATOR_KEY_B64` for the first boot, written onto the volume by `deploy/entrypoint.sh`, and the secret is deleted once the node answers for the genesis. A cloned or replacement machine with an empty volume refuses to start instead of double-signing; the local copy is your backup.
-5. **The domain.** It asks Fly for the domain's certificate and prints the `A` and `AAAA` records to add, and the chain's listing for blockula.app (`chains/<chain id>.json`).
+5. **The domain.** It prints the `A` and `AAAA` records to add, and the chain's listing for blockula.app (`chains/<chain id>.json`). Once DNS points at the app, Caddy gets its certificate (usually within a minute; until then HTTPS fails and 7070 answers). **On a chain's first deploy the records don't exist yet when Caddy starts**, so its first tries fail and it waits longer before each next one (a minute at first, hours after many failures). It gets there on its own once DNS answers; to have it at once, restart the machine (`fly machine restart <machine id> -a <app>`: the validator restarts with it, and Caddy starts over with no wait). For a domain you can point ahead of time (the app's addresses are in `fly ips list -a <app>` from the first run on), add the records before a re-run and there's nothing to wait for. It also asks Fly for a certificate for the domain, which Fly validates over port 80 and which serves nothing unless you go back to Fly's TLS (below).
 
-**Cost:** about $5 a month (the machine, the volume and the $2 IPv4). **Settings:** the script's header lists them (`VERSION`, `APP`, `REGION`, `BLOCK_TIME_MS`, `NO_FAUCET`, `PROGRAMS`, `PEER_HTTP`, `VM_MEMORY`, `VOLUME_GB`). **Logs:** `fly logs -a <app>`. A chain at a subdomain of blockula.app is marked **Run by the Blockula project** in the chain directory: only the project can serve those names.
+**Check HTTPS after a deploy** (needs OpenSSL 3.5 or newer; it only reads):
+
+```bash
+deploy/verify-pq-tls.sh demo.blockula.app
+```
+
+**Going back to Fly's TLS.** If HTTPS fails after a deploy while `http://<domain>:7070/api/status` answers, look at `fly logs -a <app>` for Caddy's lines first (most often a certificate that can't be issued yet: DNS, above). To put Fly's edge back in front of 443, re-run with the same settings and `TLS_PROXY=fly`:
+
+```bash
+TLS_PROXY=fly NAME=… TOKEN=… CHAIN_ID=… DOMAIN=… PEER_HTTP=… deploy/host-chain.sh
+```
+
+That deploys the configuration from before Caddy, byte for byte (`handlers = ["tls", "http"]` on 443, to the node), needs no `TLS_ACME_EMAIL`, and doesn't start Caddy (the image's entrypoint takes `TLS_PROXY=fly` set on the machine by hand the same way: the node alone, but the machine's services must change too, which only the re-run does). Fly serves the certificate it already holds for the domain, so don't remove it (`fly certs remove`), and leave `/data/caddy` alone: the next deploy without `TLS_PROXY=fly` picks its certificates up again. Fly's edge negotiates classical X25519 only. Either direction restarts the machine, as any deploy does: with other validators on the chain, keep `PEER_HTTP` set.
+
+**Cost:** about $5 a month (the machine, the volume and the $2 IPv4). **Settings:** the script's header lists them (`TLS_ACME_EMAIL`, `TLS_PROXY`, `VERSION`, `APP`, `REGION`, `BLOCK_TIME_MS`, `NO_FAUCET`, `PROGRAMS`, `PEER_HTTP`, `VM_MEMORY`, `VOLUME_GB`). **Logs:** `fly logs -a <app>`. A chain at a subdomain of blockula.app is marked **Run by the Blockula project** in the chain directory: only the project can serve those names.
 
 A single validator means the chain stops if its machine does, and the first outside validators join only once you admit them (`blockula validator admit`, from the key in `~/.config/blockula/hosted/<chain id>/home`): with 2 or 3 validators every one must be online, so admit people you expect to stay up.
 
