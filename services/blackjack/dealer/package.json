@@ -19,7 +19,7 @@
     "@noble/hashes": "2.4.0"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "tsx": "*",
     "typescript": "^7.0.2"
   },
