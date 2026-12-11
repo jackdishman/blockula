@@ -1,0 +1,80 @@
+# The project site (blockula.app) as plain files on Porkbun's static hosting (web/README.md, "The
+# site as plain files").
+#
+# On main, after anything the site is built from changes, and by hand: the static export is built
+# (`npm run build:site -w @blockula/web`) in a job that holds no secret, and a second job uploads
+# it (scripts/deploy-site-porkbun.mjs --apply). It needs the secrets PORKBUN_API_KEY and
+# PORKBUN_SECRET_API_KEY (an API key with Porkbun's `hosting` permission, and API access turned on
+# for the domain); without them it warns and stops, so it is harmless before the site moves. The
+# variable SITE_DEMO_NODE names the demo chain's node (default https://demo.blockula.app).
+# A push never deletes anything on the host: run it by hand with `prune` to remove stale files.
+name: Site deploy
+on:
+  push:
+    branches: [main]
+    paths:
+      - "web/**"
+      - "chains/**"
+      - "sdk-ts/**"
+      - "services/blackjack/core/**"
+      - "scripts/site-export.mjs"
+      - "scripts/deploy-site-porkbun.mjs"
+      - "package-lock.json"
+      - ".github/workflows/site-deploy.yml"
+  workflow_dispatch:
+    inputs:
+      prune:
+        description: "Also delete files on the host that the export no longer has"
+        type: boolean
+        default: false
+
+permissions: {}
+
+jobs:
+  build:
+    name: Build the static site
+    if: github.repository == 'jackdishman/blockula' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run build -w @blockula/sdk
+      - name: Build the site as plain files (web/out-site)
+        env:
+          NEXT_PUBLIC_DEMO_NODE: ${{ vars.SITE_DEMO_NODE || 'https://demo.blockula.app' }}
+        run: npm run build:site -w @blockula/web
+      - name: The plan (files, sizes, requests)
+        run: node scripts/deploy-site-porkbun.mjs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: site
+          path: web/out-site
+          if-no-files-found: error
+          retention-days: 7
+
+  deploy:
+    name: Deploy blockula.app
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions: { contents: read }
+    concurrency: { group: site-deploy, cancel-in-progress: false }
+    steps:
+      # Only the deploy script is run from the checkout: no dependency is installed in this job.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22 }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: site, path: web/out-site }
+      - name: Deploy
+        env:
+          PORKBUN_API_KEY: ${{ secrets.PORKBUN_API_KEY }}
+          PORKBUN_SECRET_API_KEY: ${{ secrets.PORKBUN_SECRET_API_KEY }}
+          PRUNE: ${{ inputs.prune }}
+        run: |
+          if [ -z "$PORKBUN_API_KEY" ] || [ -z "$PORKBUN_SECRET_API_KEY" ]; then echo "::warning::PORKBUN_API_KEY and PORKBUN_SECRET_API_KEY aren't both set: blockula.app wasn't deployed"; exit 0; fi
+          if [ "$PRUNE" = "true" ]; then node scripts/deploy-site-porkbun.mjs --apply --prune; else node scripts/deploy-site-porkbun.mjs --apply --list; fi
