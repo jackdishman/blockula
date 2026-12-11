@@ -2,6 +2,11 @@
 
 One line per pull request merged into `main`: a sentence a language model wrote from the PR's title, description and diff, then links to the PR and its commit on `main`. Dates are the merge date in UTC. Entries sit under the first release tag that contains their commit. `scripts/changelog/changelog.mjs` writes this file; it skips pull requests already listed, so a line edited by hand stays as edited.
 
+## Unreleased
+
+- 2026-12-11: Adds .github/workflows/changelog.yml to run changelog.mjs on push to main or v* tags and open a PR when CHANGELOG.md changes. ([#246](https://github.com/jackdishman/blockula/pull/246), [`07321f8`](https://github.com/jackdishman/blockula/commit/07321f8c708987d4a859d6ac967d155ce5236d35))
+- 2026-12-11: Adds changelog generator script and backfilled CHANGELOG.md for 86 merged PRs since 2026-11-10. ([#245](https://github.com/jackdishman/blockula/pull/245), [`afa3116`](https://github.com/jackdishman/blockula/commit/afa3116dddb61791308b03a51b40ebdd52656a07))
+
 ## v1.0.16 (2026-12-10)
 
 - 2026-12-11: Adds Open Graph and X share tags with 1200x630 image to site, wallet, explorer and blackjack pages. ([#244](https://github.com/jackdishman/blockula/pull/244), [`32fda6e`](https://github.com/jackdishman/blockula/commit/32fda6efcc672c8b942125645bcb11e56ca3660a))
