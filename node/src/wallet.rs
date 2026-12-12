@@ -10,7 +10,9 @@
 //!
 //! Each page's Content-Security-Policy is computed here, as the explorer's is: Next.js puts its
 //! flight data in inline `<script>`s, and the policy allows exactly those, by hash, and this
-//! origin's script files. Nothing else runs, and the page fetches from this node only.
+//! origin's script files. Nothing else runs, and the page fetches from this node only, plus the
+//! donation service when this node names one (`Donations`: `--donations`, on by default on
+//! Blockula's own chain only).
 
 use axum::{
     body::Body,
@@ -32,6 +34,79 @@ pub static WALLET_FILES: &[(&str, bool, &[u8])] = &[];
 pub const BASE: &str = "/wallet";
 /// The id every dynamic route's one page is built for (web/lib/route-params.ts).
 pub const PLACEHOLDER: &str = "_";
+
+/// Blockula's own donation service (deploy/donations/fly.toml, docs/DONATIONS.md).
+pub const DONATIONS_DEFAULT: &str = "https://blockula-donations.fly.dev";
+/// The one chain whose wallet reaches that service without being told to: Blockula's own
+/// (chains/blockula-demo-2.json), by chain id and genesis hash. The service credits accounts of
+/// that chain only, so on any other chain the pages would be for somebody else's project.
+pub const DONATIONS_CHAIN_ID: &str = "blockula-demo-2";
+pub const DONATIONS_GENESIS_HASH: &str = "e712d9376917f0c9d10c164fa7c1a53fef7c8dc1c24100e7924037d0250f705e";
+
+/// `--donations` / `BLOCKULA_DONATIONS`: the donation service the served wallet may reach.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Donations {
+    /// Not set: `DONATIONS_DEFAULT` on Blockula's own chain, none on any other.
+    #[default]
+    Auto,
+    /// `off`, `none` or empty: none, on any chain.
+    Off,
+    /// This origin, on any chain.
+    At(String),
+}
+
+impl Donations {
+    /// The setting's value: `off` / `none` / empty, or an origin (`https://host[:port]`, or
+    /// `http://` for localhost and 127.0.0.1 only) with nothing after it. The origin goes into the
+    /// wallet pages' Content-Security-Policy, so only letters, digits, `.`, `-` and a port pass:
+    /// no path, no space, no `;`, no quote. Anything else is an error, never a policy.
+    pub fn parse(v: &str) -> Result<Self, String> {
+        if v.is_empty() || v.eq_ignore_ascii_case("off") || v.eq_ignore_ascii_case("none") {
+            return Ok(Self::Off);
+        }
+        let bad = |why: &str| Err(format!("the donation service must be an https origin like {DONATIONS_DEFAULT}, or `off`: {why}"));
+        let (scheme, rest) = match (v.strip_prefix("https://"), v.strip_prefix("http://")) {
+            (Some(r), _) => ("https", r),
+            (_, Some(r)) => ("http", r),
+            _ => return bad("it must start with https://"),
+        };
+        let (host, port) = match rest.split_once(':') {
+            Some((h, p)) => (h, Some(p)),
+            None => (rest, None),
+        };
+        if rest.contains('/') || rest.contains('?') || rest.contains('#') {
+            return bad("it takes no path: the origin only");
+        }
+        if host.is_empty() || host.len() > 253 || !host.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'.' || b == b'-') {
+            return bad("its host may hold only a-z, 0-9, '.' and '-'");
+        }
+        if host.split('.').any(|l| l.is_empty() || l.len() > 63 || l.starts_with('-') || l.ends_with('-')) {
+            return bad("its host isn't a host name");
+        }
+        if let Some(p) = port {
+            if p.is_empty() || p.len() > 5 || p.starts_with('0') || !p.bytes().all(|b| b.is_ascii_digit()) || p.parse::<u16>().is_err() {
+                return bad("its port isn't one");
+            }
+        }
+        let local = host == "localhost" || host == "127.0.0.1";
+        if scheme == "http" && !local {
+            return bad("http is for localhost only");
+        }
+        if scheme == "https" && !local && !host.contains('.') {
+            return bad("it needs a full host name");
+        }
+        Ok(Self::At(v.to_string()))
+    }
+
+    /// The service's origin for a node of this chain, or `None` for a wallet without donations.
+    pub fn origin(&self, chain_id: &str, genesis_hash: &str) -> Option<String> {
+        match self {
+            Self::Off => None,
+            Self::At(o) => Some(o.clone()),
+            Self::Auto => (chain_id == DONATIONS_CHAIN_ID && genesis_hash.eq_ignore_ascii_case(DONATIONS_GENESIS_HASH)).then(|| DONATIONS_DEFAULT.to_string()),
+        }
+    }
+}
 
 /// Whether this binary has the wallet in it.
 pub fn embedded() -> bool {
@@ -92,14 +167,17 @@ pub fn inline_scripts(html: &str) -> Vec<&str> {
 /// wallet's Ghost Mode prover (web/lib/ghost/worker.ts): `worker-src 'self'` lets the page start
 /// its Web Worker from this origin's files, and `'wasm-unsafe-eval'` lets WebAssembly compile
 /// (the prover; browsers that hold a worker to its page's policy need it there). It allows no
-/// JavaScript `eval`: `'unsafe-eval'` and `'unsafe-inline'` stay out.
-pub fn page_csp(html: &str) -> String {
+/// JavaScript `eval`: `'unsafe-eval'` and `'unsafe-inline'` stay out. `donations` is the donation
+/// service's origin (`Donations::origin`, checked by `Donations::parse`): the one other place a
+/// page may fetch from, for app/donate and app/donations.
+pub fn page_csp(html: &str, donations: Option<&str>) -> String {
     use commonware_cryptography::Hasher as _;
     let mut hashes: Vec<String> = inline_scripts(html).iter().map(|s| format!("'sha256-{}'", crate::api::base64(commonware_cryptography::Sha256::hash(&[s.as_bytes()]).as_ref()))).collect();
     hashes.dedup();
     format!(
-        "default-src 'self'; script-src 'self' {} 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; frame-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'",
-        hashes.join(" ")
+        "default-src 'self'; script-src 'self' {} 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'{}; manifest-src 'self'; worker-src 'self'; frame-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'",
+        hashes.join(" "),
+        donations.map(|o| format!(" {o}")).unwrap_or_default()
     )
 }
 
@@ -108,12 +186,13 @@ fn html_escape(s: &str) -> String {
 }
 
 impl Wallet {
-    /// The embedded wallet, its pages titled with the chain's name.
-    pub fn new(chain_name: &str) -> Self {
-        Self::from_files(WALLET_FILES, chain_name)
+    /// The embedded wallet, its pages titled with the chain's name, allowed to reach the
+    /// donation service at `donations` (an origin from `Donations::origin`) when there is one.
+    pub fn new(chain_name: &str, donations: Option<&str>) -> Self {
+        Self::from_files(WALLET_FILES, chain_name, donations)
     }
 
-    fn from_files(table: &'static [(&'static str, bool, &'static [u8])], chain_name: &str) -> Self {
+    fn from_files(table: &'static [(&'static str, bool, &'static [u8])], chain_name: &str, donations: Option<&str>) -> Self {
         let files: HashMap<_, _> = table.iter().map(|(p, gz, bytes)| (*p, File { gz: *gz, bytes })).collect();
         let title = format!("<title>{} Wallet</title>", html_escape(chain_name));
         let apple_title = format!("name=\"apple-mobile-web-app-title\" content=\"{}\"", html_escape(&home_screen_name(chain_name)));
@@ -130,7 +209,7 @@ impl Wallet {
                     // The share card's titles read the same (web/lib/share.ts).
                     .replacen("property=\"og:title\" content=\"Blockula Wallet\"", &og_title, 1)
                     .replacen("name=\"twitter:title\" content=\"Blockula Wallet\"", &twitter_title, 1);
-                let csp = page_csp(&html);
+                let csp = page_csp(&html, donations);
                 (*p, Page { html: html.into(), csp: csp.into() })
             })
             .collect();
@@ -357,8 +436,8 @@ fn boo(name: &str) -> Response {
 }
 
 /// `/wallet`, `/wallet/`, everything below, and `/boo/<name>`.
-pub fn router(chain_name: &str) -> Router {
-    let wallet = embedded().then(|| Arc::new(Wallet::new(chain_name)));
+pub fn router(chain_name: &str, donations: Option<&str>) -> Router {
+    let wallet = embedded().then(|| Arc::new(Wallet::new(chain_name, donations)));
     let serve = move |uri: Uri, headers: HeaderMap| {
         let wallet = wallet.clone();
         async move {
@@ -410,7 +489,7 @@ mod tests {
     }
 
     fn wallet() -> Wallet {
-        Wallet::from_files(table(), "Jack's <Chain>")
+        Wallet::from_files(table(), "Jack's <Chain>", None)
     }
 
     #[test]
@@ -478,7 +557,7 @@ mod tests {
         // WebAssembly may compile (the Ghost Mode prover); JavaScript is never evaluated from text.
         assert!(script_src.ends_with(" 'wasm-unsafe-eval'"), "{script_src}");
         assert!(!csp.contains("unsafe-inline") && !csp.contains("'unsafe-eval'") && !csp.contains("strict-dynamic"), "{csp}");
-        for d in ["connect-src 'self'", "frame-ancestors 'none'", "object-src 'none'", "base-uri 'none'", "style-src 'self'", "worker-src 'self'"] {
+        for d in ["connect-src 'self';", "frame-ancestors 'none'", "object-src 'none'", "base-uri 'none'", "style-src 'self'", "worker-src 'self'"] {
             assert!(csp.contains(d), "{d} in {csp}");
         }
         // The 404 page has its own script, and its own hash.
@@ -487,6 +566,93 @@ mod tests {
         let csp404 = res.headers()[header::CONTENT_SECURITY_POLICY].to_str().unwrap();
         let h = crate::api::base64(commonware_cryptography::Sha256::hash(&[b"self.y=2"]).as_ref());
         assert!(csp404.contains(&h) && !csp.contains(&h));
+    }
+
+    fn connect_src(csp: &str) -> &str {
+        csp.split("; ").find(|d| d.starts_with("connect-src")).unwrap()
+    }
+
+    /// The donation service joins the pages' `connect-src` only: on Blockula's own chain by
+    /// default, wherever `--donations` names one, and nowhere when it's off.
+    #[tokio::test]
+    async fn the_donation_service_joins_connect_src_when_set() {
+        let csp_of = |d: Donations, chain: &str, genesis: &str| {
+            let o = d.origin(chain, genesis);
+            let res = Wallet::from_files(table(), "x", o.as_deref()).respond("send/", &HeaderMap::new());
+            res.headers()[header::CONTENT_SECURITY_POLICY].to_str().unwrap().to_string()
+        };
+        // Not set: Blockula's own chain, by id and genesis hash together.
+        let csp = csp_of(Donations::Auto, DONATIONS_CHAIN_ID, DONATIONS_GENESIS_HASH);
+        assert_eq!(connect_src(&csp), "connect-src 'self' https://blockula-donations.fly.dev");
+        assert_eq!(csp.matches("blockula-donations.fly.dev").count(), 1, "connect-src and nothing else: {csp}");
+        assert_eq!(connect_src(&csp_of(Donations::Auto, "my-chain", DONATIONS_GENESIS_HASH)), "connect-src 'self'");
+        assert_eq!(connect_src(&csp_of(Donations::Auto, DONATIONS_CHAIN_ID, &"00".repeat(32))), "connect-src 'self'", "a chain that only borrowed the id");
+        // Named: that origin, on any chain.
+        let custom = Donations::parse("https://give.example.org:8443").unwrap();
+        assert_eq!(connect_src(&csp_of(custom.clone(), "my-chain", "ab")), "connect-src 'self' https://give.example.org:8443");
+        assert_eq!(connect_src(&csp_of(custom, DONATIONS_CHAIN_ID, DONATIONS_GENESIS_HASH)), "connect-src 'self' https://give.example.org:8443");
+        // Off: this node only, also on Blockula's own chain.
+        for off in ["off", "none", "OFF", ""] {
+            assert_eq!(Donations::parse(off), Ok(Donations::Off), "{off:?}");
+        }
+        assert_eq!(connect_src(&csp_of(Donations::Off, DONATIONS_CHAIN_ID, DONATIONS_GENESIS_HASH)), "connect-src 'self'");
+        // The 404 page is a page too; a script file (a worker's policy) never gets the origin.
+        let w = Wallet::from_files(table(), "x", Some(DONATIONS_DEFAULT));
+        let res = w.respond("nowhere/", &HeaderMap::new());
+        assert_eq!(connect_src(res.headers()[header::CONTENT_SECURITY_POLICY].to_str().unwrap()), "connect-src 'self' https://blockula-donations.fly.dev");
+        assert_eq!(w.respond("_next/static/chunks/a.js", &HeaderMap::new()).headers()[header::CONTENT_SECURITY_POLICY], SCRIPT_CSP);
+    }
+
+    #[test]
+    fn the_donation_setting_takes_an_origin_and_nothing_else() {
+        assert_eq!(Donations::parse(DONATIONS_DEFAULT), Ok(Donations::At(DONATIONS_DEFAULT.into())), "the default is a value it takes");
+        for ok in ["https://donations.blockula.app", "https://a-b.example.org:443", "https://localhost:8443", "http://localhost:17272", "http://127.0.0.1:17272", "http://localhost"] {
+            assert_eq!(Donations::parse(ok), Ok(Donations::At(ok.into())), "{ok}");
+        }
+        for bad in [
+            "https://blockula-donations.fly.dev/",
+            "https://blockula-donations.fly.dev/api",
+            "https://a.example; script-src *",
+            "https://a.example;",
+            "https://a.example 'unsafe-inline'",
+            "https://a.example'",
+            "https://a.example\"",
+            "https://a.example https://b.example",
+            " https://a.example",
+            "https://a.example\n",
+            "https://a.example\t",
+            "http://a.example",
+            "http://localhost.evil.example",
+            "http://127.0.0.2",
+            "https://",
+            "https://:443",
+            "https://a.example:",
+            "https://a.example:99999",
+            "https://a.example:0443",
+            "https://a.example:44a",
+            "https://user@a.example",
+            "https://a.example?x=1",
+            "https://a.example#x",
+            "https://*.example.org",
+            "https://A.example",
+            "https://a..example",
+            "https://-a.example",
+            "https://example",
+            "https://[::1]",
+            "a.example",
+            "//a.example",
+            "wss://a.example",
+            "data:text/html,x",
+            "'self'",
+            "*",
+            "on",
+        ] {
+            let e = Donations::parse(bad).expect_err(bad);
+            assert!(e.contains("https origin") && e.contains("off"), "{bad}: {e}");
+        }
+        // Whatever passes is exactly what was given: nothing to escape in a policy.
+        let Donations::At(o) = Donations::parse("https://a.example:8443").unwrap() else { panic!() };
+        assert!(o.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b':' | b'/')));
     }
 
     #[tokio::test]
@@ -540,12 +706,12 @@ mod tests {
         assert_eq!(res.headers()[header::CONTENT_TYPE], "image/png");
         assert_eq!(home_screen_name("DISHNET"), "DISHNET");
         let page = br#"<head><title>Blockula Wallet</title><meta name="apple-mobile-web-app-title" content="Blockula"/><meta property="og:title" content="Blockula Wallet"/><meta name="twitter:title" content="Blockula Wallet"/><meta property="og:site_name" content="Blockula"/></head>"#;
-        let html = Wallet::from_files(Box::leak(vec![("index.html", false, &page[..])].into_boxed_slice()), "DISHNET").pages["index.html"].html.to_string();
+        let html = Wallet::from_files(Box::leak(vec![("index.html", false, &page[..])].into_boxed_slice()), "DISHNET", None).pages["index.html"].html.to_string();
         assert!(html.contains(r#"<meta name="apple-mobile-web-app-title" content="DISHNET"/>"#), "{html}");
         // The share card's titles take the chain's name too, escaped; the platform's name stays.
         assert!(html.contains(r#"<meta property="og:title" content="DISHNET Wallet"/>"#) && html.contains(r#"<meta name="twitter:title" content="DISHNET Wallet"/>"#), "{html}");
         assert!(html.contains(r#"<meta property="og:site_name" content="Blockula"/>"#));
-        let html = Wallet::from_files(Box::leak(vec![("index.html", false, &page[..])].into_boxed_slice()), "A<b>").pages["index.html"].html.to_string();
+        let html = Wallet::from_files(Box::leak(vec![("index.html", false, &page[..])].into_boxed_slice()), "A<b>", None).pages["index.html"].html.to_string();
         assert!(html.contains(r#"<meta property="og:title" content="A&lt;b&gt; Wallet"/>"#), "{html}");
     }
 
@@ -562,7 +728,7 @@ mod tests {
     #[tokio::test]
     async fn the_router_serves_the_wallet_or_the_note() {
         use tower::ServiceExt;
-        let app = router("Test chain");
+        let app = router("Test chain", None);
         let res = app.clone().oneshot(axum::http::Request::builder().uri("/wallet").body(Body::empty()).unwrap()).await.unwrap();
         assert_eq!(res.status(), StatusCode::PERMANENT_REDIRECT);
         assert_eq!(res.headers()[header::LOCATION], "/wallet/");
@@ -596,7 +762,7 @@ mod tests {
         if !embedded() {
             return;
         }
-        let w = Wallet::new("x");
+        let w = Wallet::new("x", None);
         for route in ["tx", "account", "block", "name", "boo", "hunt", "claim", "seance", "program", "programs", "trace"] {
             assert!(w.dynamic.contains(route), "{route}/_/index.html is in the export");
             let want = format!("{route}/_/index.html");

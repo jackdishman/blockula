@@ -67,6 +67,9 @@ pub struct Node {
     pub(crate) views: Arc<crate::programs::view_api::ViewGate>,
     /// How many accounts were active lately (pulse.rs), counted again about once a minute.
     pulse: Arc<crate::pulse::PulseCache>,
+    /// The donation service the served wallet may reach (`with_donations`), in `/api/status` and
+    /// that wallet's `connect-src`.
+    pub(crate) donations: Option<Arc<str>>,
 }
 
 /// When this process started (unix seconds), for `blockula_process_start_time_seconds`.
@@ -345,7 +348,7 @@ impl Node {
             (c.live.clone(), c.halt.signal.clone(), c.me(), c.role)
         };
         let http = reqwest::Client::builder().timeout(FORWARD_TIMEOUT).build().expect("an HTTP client with a timeout");
-        Self { chain, live, marshal, peers, http, client_ip, limits: Default::default(), reads: Arc::new(ReadLimiter::new(READ_RPS, READ_BURST)), timeout: HTTP_TIMEOUT, stats: Default::default(), extra_metrics: None, github_cache: Default::default(), checkpoint_height: 0, halt, protection: None, p2p_peers: None, me, views: crate::programs::view_api::ViewGate::for_role(role), pulse: Default::default() }
+        Self { chain, live, marshal, peers, http, client_ip, limits: Default::default(), reads: Arc::new(ReadLimiter::new(READ_RPS, READ_BURST)), timeout: HTTP_TIMEOUT, stats: Default::default(), extra_metrics: None, github_cache: Default::default(), checkpoint_height: 0, halt, protection: None, p2p_peers: None, me, views: crate::programs::view_api::ViewGate::for_role(role), pulse: Default::default(), donations: None }
     }
 
     /// Whether this node serves program views, and the most fuel one may use (`None`: the
@@ -353,6 +356,16 @@ impl Node {
     /// validator doesn't (docs/PROGRAMS-V0.md §8.2): `on` turns them on for either, and never off.
     pub fn with_program_views(mut self, on: bool, max_fuel: Option<u64>) -> Self {
         self.views = crate::programs::view_api::ViewGate::new(self.views.enabled() || on, max_fuel);
+        self
+    }
+
+    /// The donation service the served wallet may reach (`--donations`, wallet.rs `Donations`):
+    /// not set, that is Blockula's own on Blockula's own chain and none anywhere else.
+    pub fn with_donations(mut self, setting: &crate::wallet::Donations) -> Self {
+        self.donations = {
+            let c = self.chain.lock();
+            setting.origin(&c.genesis.chain_id, &c.genesis_hash).map(Into::into)
+        };
         self
     }
 
@@ -668,6 +681,7 @@ pub fn router(node: Node) -> Router {
     let page: Arc<str> = crate::webapp::explorer_page(EXPLORER, &chain_genesis).into();
     let manifest = crate::webapp::manifest(&chain_genesis);
     let token: Arc<str> = chain_genesis.token.as_str().into();
+    let donations = node.donations.clone();
     let router = Router::new()
         .route("/", get(move || std::future::ready(explorer(page.clone()))))
         .route("/manifest.webmanifest", get(move || std::future::ready(([(axum::http::header::CONTENT_TYPE, "application/manifest+json")], Json(manifest.clone())).into_response())))
@@ -731,7 +745,7 @@ pub fn router(node: Node) -> Router {
         .with_state(node)
         // The passkey wallet (src/wallet.rs): files from memory, so outside the read limits (a
         // first visit loads a few dozen), and not for other sites' scripts (no CORS).
-        .merge(crate::wallet::router(&crate::webapp::chain_name(&chain_genesis)));
+        .merge(crate::wallet::router(&crate::webapp::chain_name(&chain_genesis), donations.as_deref()));
     // Amounts in the chain's own ticker: only on a chain that has one, so a FANG chain's
     // responses stay byte for byte what they were.
     if crate::webapp::needs_relabel(&chain_genesis) {
@@ -999,6 +1013,8 @@ async fn status(State(n): State<Node>) -> ApiResult {
         "faucet": g.faucet,
         // The passkey wallet this node serves (src/wallet.rs), or null when built without it.
         "wallet": crate::wallet::embedded().then(|| format!("{}/", crate::wallet::BASE)),
+        // The donation service that wallet may reach (`--donations`), or null: its pages ask here.
+        "donations": n.donations.as_deref(),
         "supply": st.supply.to_string(),
         "supply_display": fmt_fang(st.supply),
         "burned": st.burned.to_string(),
@@ -3209,6 +3225,13 @@ mod http_tests {
         assert_eq!((status["checkpoint_height"].as_u64(), status["weak_subjectivity_blocks"].as_u64()), (Some(0), Some(21 * 86_400 / 2)), "only the genesis; half of 21 days");
         assert!(status["genesis_hash"].as_str().unwrap().len() == 64);
         assert_eq!(status["crypto"]["p2p_transport"], p2p_transport());
+        // The donation service (`--donations`): none on a chain that isn't Blockula's own unless
+        // the node names one, and then the status says which, for the wallet it serves.
+        assert!(status["donations"].is_null() && status.as_object().unwrap().contains_key("donations"));
+        assert!(n.clone().with_donations(&crate::wallet::Donations::Off).donations.is_none());
+        let named = n.clone().with_donations(&crate::wallet::Donations::parse("https://give.example.org").unwrap());
+        let (_, s2, _) = call(&named, "GET", "/api/status", None, "127.0.0.1:1").await;
+        assert_eq!(s2["donations"], "https://give.example.org");
         // No blocks yet: unhealthy.
         let (s, h, _) = call(&n, "GET", "/api/health", None, "127.0.0.1:1").await;
         assert_eq!(s, StatusCode::SERVICE_UNAVAILABLE);

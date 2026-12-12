@@ -14,6 +14,7 @@ COPY services/blackjack/core/package.json services/blackjack/core/package.json
 COPY services/blackjack/dealer/package.json services/blackjack/dealer/package.json
 COPY services/blackjack/render/package.json services/blackjack/render/package.json
 COPY services/blackjack/xbot/package.json services/blackjack/xbot/package.json
+COPY services/donations/package.json services/donations/package.json
 # The locked dependencies of the three packages (with TypeScript, to build them); no install scripts run.
 RUN npm ci --ignore-scripts --no-audit --no-fund -w @blockula/sdk -w @blockula/blackjack -w @blockula/blackjack-dealer
 COPY sdk-ts/ sdk-ts/

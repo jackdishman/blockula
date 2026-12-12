@@ -19,7 +19,7 @@
   },
   "license": "MIT",
   "dependencies": {
-    "@blockula/sdk": "1.0.16",
+    "@blockula/sdk": "1.0.17",
     "@noble/hashes": "2.4.0",
     "@scure/base": "2.4.0"
   },

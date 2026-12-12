@@ -26,3 +26,8 @@ export function hexOf(bytes: Uint8Array): string {
   for (const b of bytes) s += b.toString(16).padStart(2, "0");
   return s;
 }
+
+/** The address of 32 bytes under a prefix (`boo1…`), or null when it isn't 32 bytes. */
+export function addressOf(bytes: Uint8Array, prefix: string): string | null {
+  return bytes.length === 32 ? bech32m.encode(prefix, bech32m.toWords(bytes)) : null;
+}

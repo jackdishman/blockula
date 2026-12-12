@@ -1,0 +1,128 @@
+{
+  "format": 1,
+  "methods": [
+    {
+      "name": "at",
+      "kind": "view",
+      "payable": false,
+      "args": [
+        {
+          "name": "index",
+          "type": "u64"
+        }
+      ],
+      "returns": {
+        "bytes": 286
+      }
+    },
+    {
+      "name": "beneficiary",
+      "kind": "view",
+      "payable": false,
+      "args": [],
+      "returns": "address"
+    },
+    {
+      "name": "count",
+      "kind": "view",
+      "payable": false,
+      "args": [],
+      "returns": "u64"
+    },
+    {
+      "name": "import",
+      "kind": "call",
+      "payable": false,
+      "args": [
+        {
+          "name": "signer",
+          "type": "address"
+        },
+        {
+          "name": "height",
+          "type": "u64"
+        },
+        {
+          "name": "amount",
+          "type": "fang"
+        },
+        {
+          "name": "memo",
+          "type": {
+            "text": 200
+          }
+        },
+        {
+          "name": "origin_tx",
+          "type": "hash32"
+        }
+      ],
+      "returns": "u64"
+    },
+    {
+      "name": "importer",
+      "kind": "view",
+      "payable": false,
+      "args": [],
+      "returns": "address"
+    },
+    {
+      "name": "init",
+      "kind": "init",
+      "payable": false,
+      "args": [
+        {
+          "name": "beneficiary",
+          "type": "address"
+        }
+      ],
+      "returns": null
+    },
+    {
+      "name": "page",
+      "kind": "view",
+      "payable": false,
+      "args": [
+        {
+          "name": "before",
+          "type": "u64"
+        },
+        {
+          "name": "limit",
+          "type": "u64"
+        }
+      ],
+      "returns": {
+        "bytes": 4092
+      }
+    },
+    {
+      "name": "seal",
+      "kind": "call",
+      "payable": false,
+      "args": [],
+      "returns": null
+    },
+    {
+      "name": "sealed",
+      "kind": "view",
+      "payable": false,
+      "args": [],
+      "returns": "bool"
+    },
+    {
+      "name": "sign",
+      "kind": "call",
+      "payable": true,
+      "args": [
+        {
+          "name": "memo",
+          "type": {
+            "text": 200
+          }
+        }
+      ],
+      "returns": "u64"
+    }
+  ]
+}

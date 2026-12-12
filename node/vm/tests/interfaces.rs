@@ -31,7 +31,7 @@ use blockula_vm::meter::SCHEDULE_V0;
 use blockula_vm::testing::{MemHost, addr};
 use blockula_vm::validate::validate;
 
-const GUESTS: &[&str] = &["counter", "token", "escrow", "router", "dice", "blackjack", "blackjack2"];
+const GUESTS: &[&str] = &["counter", "token", "escrow", "router", "dice", "guestbook", "blackjack", "blackjack2"];
 
 fn method(name: &str, kind: MethodKind, payable: bool, args: &[(&str, Type)], returns: Option<Type>) -> Method {
     let args = args.iter().map(|(name, ty)| Arg { name: name.to_string(), ty: ty.clone() }).collect();
@@ -88,6 +88,34 @@ fn guests() -> Vec<(&'static str, Interface)> {
                 ],
             },
         ),
+        // The guestbook (guests/guestbook): `sign` is its only payable method, and its value goes
+        // on to the beneficiary. Format 1 has no struct type, so `at` returns a record and `page`
+        // a list of them as `bytes` (a `u32` length, then the Borsh layout the crate's doc gives):
+        // at most 286 and 4,092 bytes (`MAX_RETURN` less the length).
+        ("guestbook", {
+            use Type::{Bool, Fang, Hash32};
+            let memo = Type::Text { max: 200 };
+            Interface {
+                methods: vec![
+                    method("at", View, false, &[("index", U64)], Some(Type::Bytes { max: 286 })),
+                    method("beneficiary", View, false, &[], Some(Address)),
+                    method("count", View, false, &[], Some(U64)),
+                    method(
+                        "import",
+                        Call,
+                        false,
+                        &[("signer", Address), ("height", U64), ("amount", Fang), ("memo", memo.clone()), ("origin_tx", Hash32)],
+                        Some(U64),
+                    ),
+                    method("importer", View, false, &[], Some(Address)),
+                    method("init", Init, false, &[("beneficiary", Address)], None),
+                    method("page", View, false, &[("before", U64), ("limit", U64)], Some(Type::Bytes { max: 4092 })),
+                    method("seal", Call, false, &[], None),
+                    method("sealed", View, false, &[], Some(Bool)),
+                    method("sign", Call, true, &[("memo", memo)], Some(U64)),
+                ],
+            }
+        }),
         // Blackjack (docs/BLACKJACK.md): protocol v2's host functions only. Its inputs are Borsh
         // for these types (a `vec` carries its `u32` count), so a wallet builds every call from
         // the interface alone; its views return `bytes` (a `u32` length, then a fixed layout the

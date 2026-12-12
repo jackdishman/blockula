@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 // A guestbook on a chain: anyone signs it by sending a payment with a memo to its name.
+// (The demo chain's permanent book is a program now, docs/PLAYGROUND.md "The guestbook program":
+// this script reads and logs plain payments only, which a node lists while it keeps their history.)
 //
 //   node examples/guestbook.mjs serve [--name guestbook] [--rpc URL] [--network local|demo|testnet]
 //        [--key FILE] [--faucet] [--state FILE] [--from HEIGHT]

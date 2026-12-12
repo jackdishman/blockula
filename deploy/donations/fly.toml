@@ -1,0 +1,60 @@
+# The donation service (services/donations) on Fly.io: one machine, a 1 GB volume at /data for
+# its session key and its SQLite database, and one HTTPS port for the link API, /status and the
+# public ledger. services/donations/README.md, "Hosting on Fly", has the whole procedure.
+#
+#   Deploy (from the repository's root; one machine, never two: two services would each send):
+#     fly deploy . -c deploy/donations/fly.toml \
+#       --dockerfile deploy/donations/Dockerfile \
+#       --ignorefile deploy/donations/Dockerfile.dockerignore --ha=false
+#     fly scale count 1 -a blockula-donations
+#   Stop:   fly machine stop  -a blockula-donations     (it finishes the round it is in)
+#   Start:  fly machine start -a blockula-donations
+#   Logs:   fly logs -a blockula-donations
+#
+# No dedicated IPv4 is needed: the app is served on its fly.dev name.
+#
+# Secrets: BASE_RPCS_JSON only, and only when the Base endpoints carry API keys
+# (`fly secrets set BASE_RPCS_JSON='["https://…","https://…"]' -a blockula-donations`). The
+# session key is made on the machine and never leaves the volume. Nothing secret belongs in [env].
+app = "blockula-donations"
+primary_region = "iad"
+kill_signal = "SIGTERM"
+kill_timeout = 60 # a round waits up to 20 s for a send to finalize
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  DONATIONS_RPC = "https://demo.blockula.app"
+  DONATIONS_CHAIN_ID = "blockula-demo-2"
+  DONATIONS_GENESIS_HASH = "e712d9376917f0c9d10c164fa7c1a53fef7c8dc1c24100e7924037d0250f705e"
+  # Not set, on purpose: the first Base block to read, chosen at launch (a block just before the
+  # first donation that should count). The machine refuses to start without it.
+  # DONATIONS_START_BLOCK = "…"
+  # Credit donations but send nothing, for a first look:
+  # DONATIONS_PAYOUTS = "false"
+
+[mounts]
+  source = "data"
+  destination = "/data"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "off"
+  auto_start_machines = false
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    grace_period = "30s"
+    interval = "30s"
+    method = "GET"
+    path = "/status"
+    timeout = "5s"
+
+[[restart]]
+  policy = "always"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

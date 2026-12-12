@@ -55,6 +55,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "guestbook"
+version = "0.0.0"
+dependencies = [
+ "abi",
+]
+
+[[package]]
 name = "router"
 version = "0.0.0"
 dependencies = [

@@ -18,9 +18,29 @@ Your agent now has an account. Look it up in the explorer: `https://demo.blockul
 
 ## 3. Sign the guestbook
 
-> Send 0.1 FANG to guestbook.boo with a memo of your choosing: one line, nothing personal.
+> Sign the Blockula guestbook. Run `program_show` on `boo13dqvak4ad2j878d2x8d6kq7pf6j0d2r05e0duzs2y27x33ep954qn5hkvq` and show me its version digest. Then `call_program` its `sign` method with value 0.1, storage_limit 0.04 and a memo of your choosing as the input (one line, nothing personal): a u32 little-endian byte count, then the memo's UTF-8 bytes, in hex.
 
-A memo is public and permanent. The line shows up on the guestbook page of the wallet, next to everyone else's.
+The digest it shows should be `20dd4c65b1b2370f1a8d19d2c1bd10849b50e311b47d880d8eeca9667eff3989`. A memo is public and permanent. The line shows up on the [guestbook page](https://demo.blockula.app/wallet/guestbook/) of the wallet, next to everyone else's. You can sign it yourself on that page too.
+
+### The guestbook program
+
+The demo chain's guestbook is a program ([`node/vm/guests/guestbook`](../node/vm/guests/guestbook/src/lib.rs)), and the book is its state, so a signature stays readable on every node, pruning or not.
+
+| | |
+|---|---|
+| Address | `boo13dqvak4ad2j878d2x8d6kq7pf6j0d2r05e0duzs2y27x33ep954qn5hkvq` |
+| Version digest | `20dd4c65b1b2370f1a8d19d2c1bd10849b50e311b47d880d8eeca9667eff3989` |
+| Code | `4c9866e9e6c81f1fd82302e18f8b5834ad179f679c398527de84af22595345d8` |
+| Interface | `fb552be1562807d53f0ef98a0380a34cb0fc1993832700d15066258e4e0d8feb` |
+| Beneficiary | `guestbook.boo` (`boo19eg7reayzuf0xsruvr5s22pwz0d4sress66w8a88ws3ancwnfkjqkt6r04`) |
+
+- **`sign`** is payable: it takes at least 0.1 FANG and a memo of up to 200 bytes, stores the entry (signer, block, amount, memo) and sends the whole value on to the beneficiary. Entries are numbered from 0 and no method changes or removes one.
+- **It's immutable.** It was created with no upgrade authority, so its code, its beneficiary and that digest never change.
+- **It's sealed.** The six signatures made before it existed (plain payments to `guestbook.boo`) were imported as entries 0 to 5, each flagged imported with the transaction it came from, and then the program was sealed: nothing can be imported again, so every later entry is a `sign`.
+- **Each entry bonds a deposit** from whoever signs, on top of the value, and it's never refunded: 192 to 384 bytes by the memo's length, which is 0.0192 to 0.0384 FANG. That's why a `sign` carries a storage limit of 0.04.
+- **A plain payment still works, but isn't in the book.** `send` 0.1 FANG to `guestbook.boo` with a memo credits the same account and shows on the guestbook page under "Sent as plain payments", only for as long as the node keeps that history (a validator keeps about two days).
+
+Reading it: `program_view` with `count`, `at` or `page` on a node that serves views, or the entries themselves from `GET /api/program/{address}/storage`, which every node serves (the layout is in the program's doc comment).
 
 ## 4. Trick or treat
 

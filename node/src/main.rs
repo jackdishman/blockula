@@ -146,6 +146,12 @@ struct Net {
     /// it or separate them with commas. Validators, programs and system accounts are never counted
     #[arg(long = "pulse-exclude", value_name = "ADDRESS|NAME", value_delimiter = ',', value_parser = pulse::parse_exclude)]
     pulse_exclude: Vec<String>,
+    /// The donation service the wallet this node serves may reach (its /donate and /donations
+    /// pages): an https origin with no path, or `off`. Not set, it is Blockula's own
+    /// (https://blockula-donations.fly.dev) on Blockula's own chain (blockula-demo-2) and off on
+    /// every other chain. BLOCKULA_DONATIONS sets it too; the flag wins
+    #[arg(long, value_name = "ORIGIN|off", value_parser = wallet::Donations::parse)]
+    donations: Option<wallet::Donations>,
 }
 
 #[derive(Subcommand)]
@@ -420,7 +426,18 @@ fn net_opts(net: Net, http_port: Option<u16>, p2p_preset: Option<String>, epheme
         header: net.client_ip_header.map(|h| h.to_lowercase()),
         hops: net.client_ip_hops as usize,
     };
-    let http = node::HttpOpts { read_rps: net.read_rps, read_burst: net.read_burst, timeout: std::time::Duration::from_secs(net.http_timeout_secs.max(1)), program_views: net.program_views, view_max_fuel: net.view_max_fuel, pulse_exclude: net.pulse_exclude };
+    let donations = net.donations.unwrap_or_else(|| match std::env::var("BLOCKULA_DONATIONS") {
+        Ok(v) => wallet::Donations::parse(v.trim()).unwrap_or_else(|e| {
+            eprintln!("❌ BLOCKULA_DONATIONS is {v:?}: {e}");
+            std::process::exit(2);
+        }),
+        Err(std::env::VarError::NotPresent) => wallet::Donations::Auto,
+        Err(std::env::VarError::NotUnicode(_)) => {
+            eprintln!("❌ BLOCKULA_DONATIONS isn't text: set an https origin, or `off`");
+            std::process::exit(2);
+        }
+    });
+    let http = node::HttpOpts { read_rps: net.read_rps, read_burst: net.read_burst, timeout: std::time::Duration::from_secs(net.http_timeout_secs.max(1)), program_views: net.program_views, view_max_fuel: net.view_max_fuel, pulse_exclude: net.pulse_exclude, donations };
     let pruning = match (net.archive, net.prune_blocks) {
         (true, _) => node::Pruning::Archive,
         (_, Some(n)) => node::Pruning::Keep(n),
@@ -779,6 +796,24 @@ mod cli_tests {
         assert!(crate::ghost::check_enabled(&c.state, 1).is_ok());
         drop(c);
         std::fs::remove_dir_all(root).ok();
+    }
+
+    /// `--donations`: an https origin or `off`; anything else stops the node before it starts.
+    #[test]
+    fn the_donations_flag_parses() {
+        use crate::wallet::Donations;
+        use clap::Parser as _;
+        let parse = |args: &[&str]| super::Cli::try_parse_from([&["blockula"], args].concat());
+        let set = |args: &[&str]| match parse(args).unwrap().cmd {
+            super::Cmd::Run { net, .. } => net.donations,
+            _ => unreachable!(),
+        };
+        assert_eq!(set(&["run", "--home", "h"]), None, "not set: the chain decides (wallet.rs)");
+        assert_eq!(set(&["run", "--home", "h", "--donations", "off"]), Some(Donations::Off));
+        assert_eq!(set(&["run", "--home", "h", "--donations", "https://give.example.org"]), Some(Donations::At("https://give.example.org".into())));
+        for bad in ["https://give.example.org/x", "http://give.example.org", "https://a.example; script-src *", "https://a.example 'unsafe-inline'"] {
+            assert!(parse(&["run", "--home", "h", "--donations", bad]).is_err(), "{bad}");
+        }
     }
 
     /// `--pulse-exclude`: repeatable or comma-separated, addresses or names (stored with .boo), and

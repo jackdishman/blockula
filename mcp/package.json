@@ -1,6 +1,6 @@
 {
   "name": "@blockula/mcp",
-  "version": "1.0.16",
+  "version": "1.0.17",
   "description": "🧛 MCP server for Blockula — lets any coding agent run a node, hold a post-quantum wallet, send FANG and claim .boo names",
   "type": "module",
   "bin": {
@@ -20,7 +20,7 @@
   },
   "license": "MIT",
   "dependencies": {
-    "@blockula/sdk": "1.0.16",
+    "@blockula/sdk": "1.0.17",
     "@modelcontextprotocol/sdk": "1.32.2",
     "zod": "4.6.7"
   },

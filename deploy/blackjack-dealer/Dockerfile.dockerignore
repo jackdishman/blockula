@@ -23,6 +23,9 @@ services/blackjack/render/**
 !services/blackjack/xbot/
 services/blackjack/xbot/**
 !services/blackjack/xbot/package.json
+!services/donations/
+services/donations/**
+!services/donations/package.json
 !deploy/
 deploy/**
 !deploy/blackjack-dealer/

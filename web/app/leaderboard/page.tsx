@@ -4,12 +4,13 @@ import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
 import { plural, Section } from "@/components/explorer/kit";
 import { chainUnit } from "@/lib/format";
-import { GUESTBOOK_NAME, signaturesOf } from "@/lib/explorer/guestbook";
+import { entrySignature, GUESTBOOK_NAME, guestbookProgram, signaturesOf } from "@/lib/explorer/guestbook";
 import { HISTORY_PAGE, HISTORY_PAGES, playersOf, refOf, topSigners, TRICKORTREAT_NAME } from "@/lib/explorer/leaderboard";
 import { formatDrops } from "@/lib/explorer/ledger";
 import { nodeGet, useNode } from "@/lib/explorer/node";
 import { to } from "@/lib/explorer/routes";
-import type { Label, NameDetail, SoulRow, TxDetail } from "@/lib/explorer/types";
+import type { ChainStatus, Label, NameDetail, SoulRow, TxDetail } from "@/lib/explorer/types";
+import { useBook, useLabels } from "@/lib/explorer/useGuestbook";
 import "../boos/people.css";
 
 interface HistoryPage {
@@ -105,7 +106,56 @@ function Row({ who, rank, children }: { who: Label; rank: number; children: Reac
 const missingText = (name: string, why: string) =>
   why === "reserved" ? `${name}.boo is reserved on this chain at genesis, so there's nothing to rank here.` : why === "expired" ? `${name}.boo expired on this chain, so there's nothing to rank here.` : `Nobody has claimed ${name}.boo on this chain yet.`;
 
+/** The signers board: from the guestbook program's book where this chain has one, else from guestbook.boo's history. */
 function SignersBoard() {
+  const status = useNode<ChainStatus>("/status", { every: 30_000 });
+  const program = guestbookProgram(status.data?.chain_id, status.data?.genesis_hash);
+  if (!status.data && !status.error) {
+    return (
+      <Section title="Most guestbook signatures" aside={<Link href={to.guestbook()}>The guestbook</Link>}>
+        <p className="dim center">Counting…</p>
+      </Section>
+    );
+  }
+  return program ? <BookSignersBoard program={program.address} /> : <PaidSignersBoard />;
+}
+
+/** Signers counted from the program's entries (its storage, the latest HISTORY_PAGES × HISTORY_PAGE of them), by signer. */
+function BookSignersBoard({ program }: { program: string }) {
+  const book = useBook(program, HISTORY_PAGES * HISTORY_PAGE);
+  const entries = book.entries ?? [];
+  // Ranked by address first, so only the rows shown have their names looked up.
+  const ranked = topSigners(entries.map((e) => entrySignature(e, undefined)));
+  const labels = useLabels(ranked.map((r) => r.who.address));
+  const rows = ranked.map((r) => ({ ...r, who: labels.get(r.who.address) ?? r.who }));
+  return (
+    <Section title="Most guestbook signatures" aside={<Link href={to.guestbook()}>The guestbook</Link>}>
+      {book.error && !book.entries ? (
+        <p className="dim" data-testid="signers-empty">This node couldn&apos;t read the guestbook program&apos;s book: {book.error.message}.</p>
+      ) : !book.entries ? (
+        <p className="dim center">Counting…</p>
+      ) : rows.length === 0 ? (
+        <p className="dim" data-testid="signers-empty">No signatures yet.</p>
+      ) : (
+        <>
+          <p className="card-note m0" data-testid="signers-scope">
+            From the guestbook program&apos;s book: {book.count != null && book.count > entries.length ? "the latest " : ""}
+            {plural(entries.length, "signature")} ({plural(rows.length, "signer")}).
+          </p>
+          <ol className="people-list" data-testid="signers-list">
+            {rows.map((r, i) => (
+              <Row key={r.who.address} who={r.who} rank={i + 1}>
+                <span data-testid="signers-count">{plural(r.signatures, "signature")}</span>
+              </Row>
+            ))}
+          </ol>
+        </>
+      )}
+    </Section>
+  );
+}
+
+function PaidSignersBoard() {
   const { owner, missing, loading, error } = useOwner(GUESTBOOK_NAME);
   const { txs, error: historyError } = useHistory(owner);
   const sigs = owner && txs ? signaturesOf(txs, owner) : [];

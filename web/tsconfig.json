@@ -42,7 +42,9 @@
     ".next-e2e/site/types/**/*.ts",
     ".next-e2e/site/dev/types/**/*.ts",
     ".next-e2e/site-nodemo/types/**/*.ts",
-    ".next-e2e/site-nodemo/dev/types/**/*.ts"
+    ".next-e2e/site-nodemo/dev/types/**/*.ts",
+    ".next-e2e/donations/types/**/*.ts",
+    ".next-e2e/donations/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",

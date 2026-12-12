@@ -38,9 +38,10 @@ type Caller = { kind: "signed-out"; hint: boolean } | { kind: "reading" } | { ki
 /**
  * A deployed program's views and calls. `shownDigest` is the version digest of the record the page shows:
  * a call binds it (`Wallet.call`'s `versionDigest`), so it's refused, uncharged, if the program isn't
- * that one any more.
+ * that one any more. With `only`, it's one call's form and nothing else (a page made for that call:
+ * the guestbook's `sign`), its fields starting at `draft` (`value` and `storage_limit` in FANG).
  */
-export function ProgramCalls({ address, shownDigest }: { address: string; shownDigest: string }) {
+export function ProgramCalls({ address, shownDigest, only }: { address: string; shownDigest: string; only?: { method: string; draft?: Record<string, string> } }) {
   const { client, wallet, account, hint } = useWallet();
   const [read, setRead] = useState<{ info: ProgramInfo } | { error: unknown } | null>(null);
   useEffect(() => {
@@ -74,6 +75,19 @@ export function ProgramCalls({ address, shownDigest }: { address: string; shownD
   const stale = info.version_digest !== shownDigest;
   const { calls, views } = specsFromProgram(info, shownDigest);
   const me = signedIn ? wallet.account : null;
+  const one = only ? calls.find((c) => c.method === only.method) : undefined;
+  if (only) {
+    return (
+      <div className="stack" data-testid="program-calls">
+        {stale && (
+          <p className="warn small" data-testid="program-changed">
+            Your node reports another version digest for this program (<span className="mono break">{info.version_digest}</span>) than the one this page calls. It can&apos;t be called from here.
+          </p>
+        )}
+        {one ? <CallForm spec={one} info={info} caller={caller} prefix={prefix} me={me} stale={stale} preset={only.draft} /> : <p className="card-note">This program has no such call.</p>}
+      </div>
+    );
+  }
   return (
     <div className="stack" data-testid="program-calls">
       {stale && (
@@ -243,8 +257,8 @@ function Returned({ type, hex, prefix }: { type: ProgramType | null; hex: string
   return <ShownView s={shownValue(type, r.value, chainUnit())} />;
 }
 
-function useDraft(spec: ProgramViewSpec | ProgramCallSpec, onChange: () => void) {
-  const [draft, setDraft] = useState<Draft>(() => initialDraft(spec));
+function useDraft(spec: ProgramViewSpec | ProgramCallSpec, onChange: () => void, preset?: Record<string, string>) {
+  const [draft, setDraft] = useState<Draft>(() => ({ ...initialDraft(spec), ...preset }));
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   return {
     draft,
@@ -350,7 +364,7 @@ type Sent =
   | { state: "refused"; id: string; words: string };
 
 /** A call: typed fields (a value only when it's payable, a storage limit), a review of the exact transaction, then a passkey check, signing, and its outcome. */
-function CallForm({ spec, info, caller, prefix, me, stale }: { spec: ProgramCallSpec; info: ProgramInfo; caller: Caller; prefix: string; me: string | null; stale: boolean }) {
+function CallForm({ spec, info, caller, prefix, me, stale, preset }: { spec: ProgramCallSpec; info: ProgramInfo; caller: Caller; prefix: string; me: string | null; stale: boolean; preset?: Record<string, string> }) {
   const { client, wallet, account, refresh } = useWallet();
   const unlock = useInlineUnlock();
   const check = useSpendCheck();
@@ -358,7 +372,7 @@ function CallForm({ spec, info, caller, prefix, me, stale }: { spec: ProgramCall
   const [sent, setSent] = useState<Sent | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const form = useDraft(spec, () => setReview(null));
+  const form = useDraft(spec, () => setReview(null), preset);
   const valid = spec.params.every((p) => !fieldProblem(p, form.draft[p.key], prefix));
   // A review is of the record the page shows: when that changes, it's gone (what it built binds the old digest).
   useEffect(() => setReview(null), [spec.versionDigest]);

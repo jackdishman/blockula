@@ -10,6 +10,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Ext } from "@/components/explorer/kit";
 import { RPC } from "@/lib/config";
+import { useDonationsApi } from "@/lib/donations-api";
 import { nodeGet, useNode } from "@/lib/explorer/node";
 import { to } from "@/lib/explorer/routes";
 import type { AccountDetail, ChainStatus } from "@/lib/explorer/types";
@@ -93,6 +94,17 @@ export function XLinkOf({ address }: { address: string }) {
   const acct = useNode<AccountDetail>(`/account/${encodeURIComponent(address)}`);
   const link = useXLink(acct.data?.account.address === address ? acct.data : null);
   return link ? <XChip link={link} /> : null;
+}
+
+/** Where an account's owner links a Base wallet for donations (app/donate), in a wallet that has a donation service (its build's, or its node's). */
+export function BaseLinkManage() {
+  const { api } = useDonationsApi();
+  if (!api) return null;
+  return (
+    <Link className="btn small ghost" href={to.donate()} data-testid="base-manage">
+      Link Base wallet
+    </Link>
+  );
 }
 
 /** Where an account's owner links, changes or removes its X account. */

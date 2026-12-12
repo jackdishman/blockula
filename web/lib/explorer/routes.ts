@@ -11,6 +11,10 @@ export const to = {
   leaderboard: () => "/leaderboard",
   /** Link, change or remove this wallet's X account (docs/X-LINKING.md). */
   x: () => "/x",
+  /** Link a Base wallet to this account for donations (docs/DONATIONS.md). */
+  donate: () => "/donate",
+  /** Donations: totals, tiers, addresses and the public ledger. */
+  donations: () => "/donations",
   block: (height: number | string) => `/block/${encodeURIComponent(String(height))}`,
   tx: (id: string) => `/tx/${encodeURIComponent(id)}`,
   account: (nameOrAddress: string) => `/account/${encodeURIComponent(nameOrAddress)}`,

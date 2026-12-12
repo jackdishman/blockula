@@ -1,0 +1,12 @@
+/* Donations (app/donate, app/donations): the tiers table and the ledger's rows. */
+.don-table { width: 100%; border-collapse: collapse; }
+.don-table th { text-align: left; font: 400 16px var(--caps); letter-spacing: 0.06em; color: var(--dim); padding: 4px 12px 6px 0; border-bottom: 1px solid var(--ink); }
+.don-table td { padding: 7px 12px 7px 0; border-bottom: 1px solid var(--hair); vertical-align: top; overflow-wrap: anywhere; }
+.don-table tr:last-child td { border-bottom: 0; }
+.don-table .num { text-align: right; white-space: nowrap; padding-right: 0; }
+.don-table th.num { padding-right: 0; }
+.don-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.don-list li { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+.don-steps { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 6px; }
+.don-steps .done { color: var(--dim); }
+.don-steps .now { font-weight: 600; }

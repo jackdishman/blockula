@@ -1,0 +1,30 @@
+{
+  "name": "@blockula/donations",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The donation service: watches USDC donations to the treasury on Base, links Base wallets to Blockula accounts, and sends FANG thank-yous from a session key",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc",
+    "test": "tsc --noEmit -p tsconfig.test.json && tsx test/tiers.ts && tsx test/config.ts && tsx test/ledger.ts && tsx test/watcher.ts && tsx test/siwe.ts && tsx test/links.ts && tsx test/payouts.ts && tsx test/service.ts && tsx test/server.ts",
+    "test:dev": "bash test/dev-chain.sh"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "@blockula/sdk": "1.0.17",
+    "viem": "2.58.13"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "tsx": "*",
+    "typescript": "^7.0.2"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "bin": {
+    "blockula-donations": "dist/cli.js"
+  }
+}

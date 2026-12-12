@@ -9,7 +9,7 @@ import { Amount, Fang, Hash, Loading, NotFound, plural, Section, Stat, StatusPil
 import { Ledger } from "@/components/explorer/Ledger";
 import { RequestPay } from "@/components/explorer/RequestPay";
 import { WatchButton } from "@/components/explorer/Watch";
-import { XChip, XLinkManage, useXLink } from "@/components/explorer/XLink";
+import { BaseLinkManage, XChip, XLinkManage, useXLink } from "@/components/explorer/XLink";
 import { blocksToHuman, keyCode } from "@/lib/format";
 import { nodeExplorer } from "@/lib/config";
 import { multisigRule, multisigShape } from "@/lib/creators";
@@ -141,6 +141,7 @@ export default function AccountPage() {
               </button>
               <Link className="btn small ghost" href="/devices">Devices &amp; agents</Link>
               {xLink !== undefined && <XLinkManage linked={!!xLink} />}
+              <BaseLinkManage />
             </>
           )}
         </div>

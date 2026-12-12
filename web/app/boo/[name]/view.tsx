@@ -5,7 +5,7 @@ import Link from "next/link";
 import { GithubChip } from "@/components/creators";
 import { Hash, Loading, NotFound, plural, Section, Stat, StatusPill, Term, useMe } from "@/components/explorer/kit";
 import { WatchButton } from "@/components/explorer/Watch";
-import { XChip, XLinkManage, useXLink } from "@/components/explorer/XLink";
+import { BaseLinkManage, XChip, XLinkManage, useXLink } from "@/components/explorer/XLink";
 import { Copy } from "@/components/ui";
 import { useNode } from "@/lib/explorer/node";
 import { to } from "@/lib/explorer/routes";
@@ -90,6 +90,7 @@ export default function ProfilePage() {
             {yours ? (
               <>
                 {xLink !== undefined && <XLinkManage linked={!!xLink} />}
+                <BaseLinkManage />
                 {share && <Copy text={share} label="Copy your profile link" />}
               </>
             ) : (

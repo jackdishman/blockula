@@ -1,7 +1,7 @@
 {
   "name": "blockula",
   "private": true,
-  "workspaces": ["sdk-ts", "mcp", "web", "services/blackjack/*"],
+  "workspaces": ["sdk-ts", "mcp", "web", "services/blackjack/*", "services/donations"],
   "scripts": {
     "build": "npm run build:wallet && cargo build --release --manifest-path node/Cargo.toml && npm run build -w @blockula/mcp",
     "build:wallet": "npm run build -w @blockula/sdk && npm run build -w @blockula/blackjack && npm run build:served -w @blockula/web && node scripts/wallet-built.mjs",

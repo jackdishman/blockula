@@ -3,6 +3,7 @@
 // from the chain's owner, and a friend's browser makes a passkey wallet, takes coins from the
 // faucet and pays a name, with nothing else to install or host. Runs with E2E_SERVED=1.
 import { expect, test, type Page } from "@playwright/test";
+import { DONATIONS_API } from "./env";
 import { addAuthenticator, cspViolations, watchCsp } from "./helpers";
 
 test.describe.configure({ mode: "serial" });
@@ -173,4 +174,69 @@ test("Add to Home Screen: the wallet's manifest is the chain's, its icons are se
   }
   expect(await cspViolations(page)).toEqual([]);
   expect(watched).toEqual([]);
+});
+
+/**
+ * Donations in the served wallet: the node names the service (`--donations`, e2e/served-node.sh),
+ * its status tells the page and its CSP lets the page reach that origin and no other. The
+ * service is mocked with routes (its answers' shapes are services/donations/src/server.ts's).
+ */
+test("donations: the pages reach the service this node names, and say so when it names none", async ({ page, request }) => {
+  const status = await (await request.get("/api/status")).json();
+  expect(status.donations).toBe(DONATIONS_API);
+  for (const path of ["/wallet/donations/", "/wallet/donate/", "/wallet/"]) {
+    const csp = (await request.get(path)).headers()["content-security-policy"];
+    expect(csp, path).toContain(`connect-src 'self' ${DONATIONS_API};`);
+    expect(csp.split(DONATIONS_API).length, "in connect-src only").toBe(2);
+  }
+  // Not the explorer's policy, and not a worker script's.
+  expect((await request.get("/")).headers()["content-security-policy"] ?? "").not.toContain(DONATIONS_API);
+
+  const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type", "access-control-allow-methods": "GET, POST, OPTIONS" };
+  const asked: string[] = [];
+  await page.route(`${DONATIONS_API}/**`, async (route) => {
+    const url = new URL(route.request().url());
+    asked.push(url.pathname);
+    const reply = (json: unknown) => route.fulfill({ status: 200, contentType: "application/json", headers: cors, body: JSON.stringify(json) });
+    if (url.pathname === "/status")
+      return reply({
+        service: "blockula-donations",
+        blockula: { node: "localhost", chain_id: status.chain_id, genesis_hash: status.genesis_hash, pool: "boo1a932kj6qu4uvn5zq9l4498mprn6vqzsduaukytu66atk4vqufmus6pwfum" },
+        base: { chain_id: 8453, treasury: "0xbbd310f34d3c36ba47960f68618870fba551b4b3", usdc: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913" },
+        sends: { enabled: true, paused: null },
+        rules: { min_usdc: "1", tiers: [{ id: "t1", min_usdc: "5", fang: "500" }, { id: "t2", min_usdc: "25", fang: "3000" }, { id: "t3", min_usdc: "100", fang: "15000" }], x_starter_fang: "10", max_wallets: 5 },
+        totals: { donations: 3, usdc: "1250.5", usdc_waiting_for_a_link: "0", links: 2, sends: 2, fang_sent: "18000" },
+        ledger: { seq: 0, hash: "0".repeat(64) },
+      });
+    return reply({ head: { seq: 0, hash: "0".repeat(64) }, entries: [] });
+  });
+  const watched = watchErrors(page);
+  await watchCsp(page);
+  await page.goto("/wallet/donations/");
+  await expect(page.getByRole("heading", { name: "Donations" })).toBeVisible();
+  await expect(page.getByTestId("donations-totals")).toContainText("1,250.5");
+  await expect(page.getByTestId("donations-off")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "ledger.csv ↗" })).toHaveAttribute("href", `${DONATIONS_API}/ledger.csv`);
+  await expect(page.getByTestId("donations-donate")).toHaveAttribute("href", /^\/wallet\/donate\/?$/);
+  expect(asked).toContain("/status");
+  expect(await cspViolations(page)).toEqual([]);
+  expect(watched).toEqual([]);
+
+  // A node that names none, or says something that isn't an https origin: not set up, nothing asked.
+  for (const said of [null, undefined, "https://donations.blockula.test/api", "http://donations.blockula.test", "https://a.test; script-src *", 7]) {
+    await page.unroute("**/api/status");
+    await page.route("**/api/status", async (route) => {
+      const res = await route.fetch();
+      const json = (await res.json()) as Record<string, unknown>;
+      if (said === undefined) delete json.donations;
+      else json.donations = said;
+      await route.fulfill({ response: res, json });
+    });
+    asked.length = 0;
+    for (const path of ["/wallet/donations/", "/wallet/donate/"]) {
+      await page.goto(path);
+      await expect(page.getByTestId("donations-off"), `${path} ${String(said)}`).toContainText("Donations aren't set up here.");
+    }
+    expect(asked, String(said)).toEqual([]);
+  }
 });

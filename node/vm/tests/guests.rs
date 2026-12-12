@@ -86,6 +86,7 @@ const PROGRAMS: &[(&str, &[&str])] = &[
     ("counter", &["get", "increment"]),
     ("dice", &["fund", "init", "roll", "settle"]),
     ("escrow", &["open", "refund", "release"]),
+    ("guestbook", &["at", "beneficiary", "count", "import", "importer", "init", "page", "seal", "sealed", "sign"]),
     ("router", &["send", "try_send"]),
     ("token", &["balance_of", "init", "total_supply", "transfer"]),
 ];

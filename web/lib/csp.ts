@@ -1,13 +1,14 @@
 // Security headers for every response (WAL-3). The wallet derives keys in page JS, so whoever
 // can run script on this origin can take them: the CSP admits only this origin's nonce'd scripts
 // and lets the page talk only to the nodes it knows.
-import { DEMO_NODE, NETWORKS, SITE, SITE_CHAINS } from "./config";
+import { DEMO_NODE, DONATIONS_API, NETWORKS, SITE, SITE_CHAINS } from "./config";
 import { policyDirectives, siteOrigins } from "./csp-policy";
 
 export { FRAME_HEADER, STATIC_HEADERS } from "./csp-policy";
 
 /**
- * Origins the page may fetch from: every configured node, and a local one on 127.0.0.1 too. The
+ * Origins the page may fetch from: every configured node, a local one on 127.0.0.1 too, and the
+ * donation service when one is configured (NEXT_PUBLIC_DONATIONS_API). The
  * project site (SITE) reads its demo chain's node and the listed chains' nodes (known when it's
  * built: chains/*.json), and nothing else.
  */
@@ -15,6 +16,8 @@ export function nodeOrigins(): string[] {
   if (SITE) return siteOrigins(DEMO_NODE, SITE_CHAINS);
   const out = new Set<string>(["http://localhost:7070", "http://127.0.0.1:7070"]);
   for (const n of Object.values(NETWORKS)) if (n) for (const u of [n.rpc, ...(n.witnesses ?? [])]) out.add(new URL(u).origin);
+  // The donation service (app/donate, app/donations), when this build names one.
+  if (DONATIONS_API) out.add(DONATIONS_API);
   return [...out];
 }
 

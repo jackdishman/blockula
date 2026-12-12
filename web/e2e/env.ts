@@ -38,6 +38,13 @@ export const SERVED_PORT = 3219;
 /** A real `blockula dev --ghost` node serving its wallet (e2e/ghost-node.sh, e2e/ghost.spec.ts; E2E_GHOST=1). `GHOST_E2E_PORT` moves it. */
 export const GHOST_PORT = Number(process.env.GHOST_E2E_PORT) || 7373;
 
+/**
+ * A wallet built with a donation service (NEXT_PUBLIC_DONATIONS_API; e2e/donations.spec.ts,
+ * E2E_DONATIONS=1). Nothing listens at the service's origin: the spec mocks it with routes.
+ */
+export const DONATIONS_PORT = 3222;
+export const DONATIONS_API = "https://donations.blockula.test";
+
 /** The project site (NEXT_PUBLIC_SITE=project, e2e/site.spec.ts): with a demo node the specs mock, and without one. */
 export const SITE_PORT = 3220;
 export const SITE_NODEMO_PORT = 3221;

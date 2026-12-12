@@ -3,6 +3,7 @@
 import "@/app/explorer.css";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useDonationsApi } from "@/lib/donations-api";
 import { nodeGet } from "@/lib/explorer/node";
 import { searchHref, to } from "@/lib/explorer/routes";
 import type { NameDetail, SearchHit } from "@/lib/explorer/types";
@@ -127,6 +128,8 @@ export function CommandPalette() {
     };
   }, [q, known, onChain]);
 
+  // The donation pages, where this wallet has a service (its build's, or its node's).
+  const { api: donationsApi } = useDonationsApi();
   const places = useMemo<Item[]>(() => {
     const go: Item[] = [
       ...(hint?.account ? [{ id: "home", group: "Wallet", label: "Wallet home", href: "/" }] : [{ id: "home", group: "Wallet", label: "Open the wallet", href: "/" }]),
@@ -136,6 +139,7 @@ export function CommandPalette() {
             { id: "recv", group: "Wallet", label: "Receive", href: "/receive" },
             { id: "dev", group: "Wallet", label: "Devices & agents", href: "/devices" },
             { id: "x", group: "Wallet", label: "Link your X account", href: to.x() },
+            ...(donationsApi ? [{ id: "donate", group: "Wallet", label: "Donate: link your Base wallet", href: to.donate() }] : []),
           ]
         : []),
       ...(myPage
@@ -146,6 +150,7 @@ export function CommandPalette() {
         : []),
       { id: "pulse", group: "Explore", label: "The pulse: live blocks", href: to.explore() },
       { id: "boos", group: "Explore", label: "Boos: accounts and names", href: to.boos() },
+      ...(donationsApi ? [{ id: "donations", group: "Explore", label: "Donations: totals, tiers and the ledger", href: to.donations() }] : []),
       { id: "guestbook", group: "Explore", label: "The guestbook: sign it with a memo", href: to.guestbook() },
       { id: "leaderboard", group: "Explore", label: "The leaderboard: signers, trick or treat, Soul", href: to.leaderboard() },
       { id: "programs", group: "Explore", label: "Programs", href: to.programs() },
@@ -158,7 +163,7 @@ export function CommandPalette() {
     ];
     const needle = q.trim().toLowerCase();
     return needle ? go.filter((i) => i.label.toLowerCase().includes(needle)) : go;
-  }, [q, hint, known, myPage]);
+  }, [q, hint, known, myPage, donationsApi]);
 
   const items = useMemo(() => [...hits, ...(q.trim() ? [] : readRecent()), ...places], [hits, places, q]);
   useEffect(() => setSel((s) => Math.min(s, Math.max(0, items.length - 1))), [items.length]);

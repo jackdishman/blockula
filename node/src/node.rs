@@ -132,17 +132,19 @@ pub struct HttpOpts {
     pub view_max_fuel: Option<u64>,
     /// `--pulse-exclude`: accounts (addresses or names) the pulse doesn't count (pulse.rs).
     pub pulse_exclude: Vec<String>,
+    /// `--donations` / `BLOCKULA_DONATIONS`: the donation service the served wallet may reach (wallet.rs).
+    pub donations: crate::wallet::Donations,
 }
 
 impl Default for HttpOpts {
     fn default() -> Self {
-        Self { read_rps: api::READ_RPS, read_burst: api::READ_BURST, timeout: api::HTTP_TIMEOUT, program_views: false, view_max_fuel: None, pulse_exclude: vec![] }
+        Self { read_rps: api::READ_RPS, read_burst: api::READ_BURST, timeout: api::HTTP_TIMEOUT, program_views: false, view_max_fuel: None, pulse_exclude: vec![], donations: Default::default() }
     }
 }
 
 /// The HTTP API for `chain`, with this node's limits and trust.
 fn http_node(chain: Shared, marshal: Option<consensus::MarshalMailbox>, peers: Vec<String>, net: &NetOpts, trust: &Trust) -> Node {
-    let mut node = Node::new(chain, marshal, peers, net.client_ip.clone()).with_read_limits(net.http.read_rps, net.http.read_burst).with_program_views(net.http.program_views, net.http.view_max_fuel).with_pulse_exclude(net.http.pulse_exclude.clone());
+    let mut node = Node::new(chain, marshal, peers, net.client_ip.clone()).with_read_limits(net.http.read_rps, net.http.read_burst).with_program_views(net.http.program_views, net.http.view_max_fuel).with_pulse_exclude(net.http.pulse_exclude.clone()).with_donations(&net.http.donations);
     node.timeout = net.http.timeout;
     node.checkpoint_height = trust.newest();
     node

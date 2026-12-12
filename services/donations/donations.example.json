@@ -1,0 +1,23 @@
+{
+  "rpc": "http://127.0.0.1:7171",
+  "pool": "boo1a932kj6qu4uvn5zq9l4498mprn6vqzsduaukytu66atk4vqufmus6pwfum",
+  "dir": "/data",
+  "baseRpcs": ["https://mainnet.base.org", "https://base-rpc.publicnode.com"],
+  "startBlock": 0,
+  "confirmations": 30,
+  "minUsdc": "1",
+  "tiers": [
+    { "id": "t1", "minUsdc": "5", "fang": "500" },
+    { "id": "t2", "minUsdc": "25", "fang": "3000" },
+    { "id": "t3", "minUsdc": "100", "fang": "15000" }
+  ],
+  "xStarterFang": "10",
+  "dailyCapFang": "50000",
+  "floorFang": "100",
+  "maxWallets": 5,
+  "siweDomains": ["demo.blockula.app"],
+  "allowOrigins": ["https://demo.blockula.app"],
+  "listen": "127.0.0.1:8787",
+  "payouts": true,
+  "anchor": false
+}
