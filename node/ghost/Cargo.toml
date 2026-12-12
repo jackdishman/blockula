@@ -29,7 +29,7 @@ blake3 = "1.8.7"
 # `zeroize`: the expanded decapsulation key (held by `TrialDecryptor`) wipes itself on drop.
 ml-kem = { version = "=0.3.4", features = ["zeroize"] }
 # Wipes the key types' secret bytes on drop (ml-kem's `zeroize` feature needs it anyway).
-zeroize = { version = "=1.9.1", default-features = false }
+zeroize = { version = "=1.9.2", default-features = false }
 chacha20poly1305 = { version = "0.11.0", features = ["alloc"] }
 rand = { version = "0.10", default-features = false, features = ["std", "std_rng", "sys_rng"] }
 postcard = { version = "1.1", default-features = false, features = ["alloc"] }
