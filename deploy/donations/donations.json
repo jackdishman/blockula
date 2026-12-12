@@ -1,7 +1,7 @@
 {
   "pool": "boo1a932kj6qu4uvn5zq9l4498mprn6vqzsduaukytu66atk4vqufmus6pwfum",
   "dir": "/data",
-  "baseRpcs": ["https://mainnet.base.org", "https://base-rpc.publicnode.com"],
+  "baseRpcs": ["https://base-rpc.publicnode.com", "https://base.public.blockpi.network/v1/rpc/public"],
   "confirmations": 30,
   "minUsdc": "1",
   "tiers": [
