@@ -234,6 +234,8 @@ jobs:
           npm run build -w @blockula/blackjack-render && npm test -w @blockula/blackjack-render
           npm test -w @blockula/blackjack-dealer
           npm test -w @blockula/blackjack-xbot
+      - name: Autonomy (budget engine, linter, X guard; offline)
+        run: npm test -w @blockula/autonomy
       - name: Chain directory (chains/*.json, listed on blockula.app)
         run: node scripts/check-chains.mjs
       - name: Explorer backdrop bundle is up to date

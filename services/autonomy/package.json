@@ -9,7 +9,7 @@
   "scripts": {
     "build": "tsc",
     "typecheck": "tsc --noEmit -p tsconfig.test.json",
-    "test": "tsc --noEmit -p tsconfig.test.json && tsx test/money.ts && tsx test/audit.ts && tsx test/base.ts && tsx test/budget.ts && tsx test/linter.ts && tsx test/drafts.ts && tsx test/factcheck.ts && tsx test/xguard.ts && tsx test/bot-account.ts && tsx test/shadow.ts",
+    "test": "tsc --noEmit -p tsconfig.test.json && tsx test/money.ts && tsx test/audit.ts && tsx test/base.ts && tsx test/budget.ts && tsx test/linter.ts && tsx test/drafts.ts && tsx test/factcheck.ts && tsx test/xguard.ts && tsx test/bot-account.ts && tsx test/multisig.ts && tsx test/shadow.ts",
     "shadow": "tsx src/cli.ts shadow",
     "mark-posted": "tsx src/cli.ts mark-posted",
     "verify-log": "tsx src/cli.ts verify-log",

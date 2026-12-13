@@ -36,6 +36,8 @@ const chainClaim = (id: string, fact: ChainFact): Claim => ({ id, span: formatCo
 const docClaim = (id: string, file: string): Claim => ({ id, span: file, value: file, source: { kind: "repo", file, what: "path_exists" } });
 
 const REPO = "github.com/jackdishman/blockula";
+/** The public chain's node. Its host is the one link the linter lets hold that word; prose never does. */
+const NODE = "https://demo.blockula.app";
 
 /** Candidate drafts for @BlockulaChain from the facts at hand. A template whose facts are missing yields nothing. */
 export function buildDrafts(pack: FactPack): Draft[] {
@@ -50,7 +52,7 @@ export function buildDrafts(pack: FactPack): Draft[] {
     out.push({
       id: "validators",
       template: "validators",
-      text: `${n.span} validators sign Blockula blocks right now. Count them yourself: GET /api/validators on any node. The guide to running one is ${doc.span} at ${REPO}`,
+      text: `${n.span} validators sign Blockula blocks right now. Count them yourself: ${NODE}/api/validators. The guide to running one is ${doc.span} at ${REPO}`,
       claims: [n, doc],
     });
   }
@@ -87,7 +89,7 @@ export function buildDrafts(pack: FactPack): Draft[] {
     out.push({
       id: "hunts",
       template: "hunts",
-      text: `${lead} FANG aside for a GitHub issue, and FANG has no value. List them with GET /api/hunts?status=open. The rules are in ${doc.span}`,
+      text: `${lead} FANG aside for a GitHub issue, and FANG has no value. List them: ${NODE}/api/hunts?status=open. The rules are in ${doc.span}`,
       claims: [n, doc],
     });
   }

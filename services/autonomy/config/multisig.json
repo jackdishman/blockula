@@ -1,0 +1,35 @@
+{
+  "v": 1,
+  "note": "The planned 2-of-3. A record of who the signers are meant to be, and nothing more: no multisig was created on chain, no key was generated and nothing was signed. Phase 0 reads this file in a test only. FANG has no value.",
+  "planned": true,
+  "created_onchain": false,
+  "threshold": 2,
+  "signers": [
+    {
+      "id": 1,
+      "holder": "owner",
+      "status": "chosen. Blockula identity recorded, read-only, on 2026-12-13 from https://demo.blockula.app. Base signer address still needed",
+      "blockula": {
+        "name": "dish.boo",
+        "account": "boo1tzvyaqpxfy362zdrvnzvd3f6v56c439vcycfjn46fj9m5le898hsj6r9t4",
+        "owner_key_id": "58984e80264923a509a364c4c6c53a65358ac4acc130994eba4c8bba7f2729ef"
+      },
+      "base_signer_address": null
+    },
+    {
+      "id": 2,
+      "holder": "bot (blockula-bat)",
+      "status": "chosen. No key exists yet: the bot's Hunt account key was never generated, and a Base key is planned with its custody to decide",
+      "blockula": null,
+      "base_signer_address": null
+    },
+    {
+      "id": 3,
+      "holder": "to be chosen",
+      "status": "to be chosen",
+      "blockula": null,
+      "base_signer_address": null
+    }
+  ],
+  "blockula_note": "A Blockula multisig's members are owner keys on the one shared account, never other accounts. Signer 1's account above is the record of who signer 1 is. It can't be listed as a member of another account's multisig: signer 1 takes part with an owner key added to the shared account. dish.boo is never used to fund anything."
+}

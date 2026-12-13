@@ -1,12 +1,12 @@
 // The copy linter, offline: a good and a bad post for every rule.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { closerSimilarity, findUrls, lint, sentences, urlAllowed, weightedLength, type LintInput, type LintOptions, type RuleId } from "../src/linter.js";
+import { closerSimilarity, demoLinkExempt, findUrls, lint, sentences, urlAllowed, weightedLength, type LintInput, type LintOptions, type RuleId } from "../src/linter.js";
 
 const TREASURY = "0xbbd310F34D3c36Ba47960f68618870FbA551B4B3";
 const CLAIMS = [{ id: "validators", span: "9" }, { id: "guide", span: "docs/BECOME-A-VALIDATOR.md" }];
 /** A post that passes everything: the tests below break it one rule at a time. */
-const GOOD = "9 validators sign Blockula blocks right now. Count them yourself: GET /api/validators on any node. The guide to running one is docs/BECOME-A-VALIDATOR.md at github.com/jackdishman/blockula";
+const GOOD = "9 validators sign Blockula blocks right now. Count them yourself: https://demo.blockula.app/api/validators. The guide to running one is docs/BECOME-A-VALIDATOR.md at github.com/jackdishman/blockula";
 
 const rules = (text: string, opts: LintOptions = {}, claims: LintInput["claims"] = CLAIMS): RuleId[] => [...new Set(lint({ text, claims }, opts).map((v) => v.rule))];
 /** The post with its middle sentence replaced: the hook and the sourced closer stay. */
@@ -69,9 +69,53 @@ test("marketing adjectives are refused", () => {
 test("banned words: the production-network word, demo, example, coin value", () => {
   for (const s of ["It runs on mainnet.", "Try the demo.", "Two demos ran.", "Here is an example.", "More examples follow.", "The coin value is unknown.", "Its chain id is blockula-demo-2."]) bad("banned_word", withBody(s));
   // A link that holds a banned word fails like any other use of it.
-  bad("banned_word", withBody("Open demo.blockula.app for the explorer."));
+  bad("banned_word", withBody("Open blockula.app/demo for the explorer."));
+  bad("banned_word", withBody("Open https://blockula.app/docs/mainnet for more."));
   good(withBody("Open blockula.app for the docs."));
   good(withBody("The chain is public and stays up."));
+});
+
+test("a link to demo.blockula.app is allowed, and the word stays banned everywhere else", () => {
+  // The host itself, with a scheme or bare, in any case, with a path, a query or a fragment.
+  for (const u of ["https://demo.blockula.app", "https://demo.blockula.app/", "https://demo.blockula.app/api/validators", "https://demo.blockula.app/api/hunts?status=open", "https://demo.blockula.app/#/validators", "demo.blockula.app", "demo.blockula.app/api/status", "https://DEMO.Blockula.App/api/fees", "HTTPS://demo.blockula.app/boo/salem"]) {
+    assert.ok(demoLinkExempt(u), u);
+    assert.ok(urlAllowed(u), u);
+    good(withBody(`Open ${u} for the explorer.`));
+    good(`9 validators sign Blockula blocks right now. They are listed at ${u}`);
+  }
+  // A link at the end of a sentence, and one that is the post's only hook and its closer's source.
+  good(withBody("The explorer is at https://demo.blockula.app."));
+  good("The chain has 9 validators today. Count them: https://demo.blockula.app/api/validators");
+  // http:// is spared the word rule too, and still fails the links rule like any http:// link.
+  assert.ok(demoLinkExempt("http://demo.blockula.app/api/validators"));
+  assert.deepEqual(rules(withBody("Open http://demo.blockula.app/api/validators today.")), ["links"]);
+
+  // The word in prose is refused, with or without an allowed link beside it.
+  bad("banned_word", withBody("Try the demo."));
+  bad("banned_word", withBody("Try the demo at https://demo.blockula.app today."));
+  bad("banned_word", withBody("Open https://demo.blockula.app for the demo chain."));
+  bad("banned_word", withBody("The demo: demo.blockula.app/api/validators today."));
+  bad("banned_word", withBody("Open https://demo.blockula.app and then the Demo page."));
+  // Only the host is spared: the word in an allowed link's path, query or fragment is refused, and so is any other banned word there.
+  for (const u of ["https://demo.blockula.app/demo", "https://demo.blockula.app/api/demo/x", "demo.blockula.app/?demo", "https://demo.blockula.app/#/account/demo", "https://demo.blockula.app/mainnet", "https://demo.blockula.app/example"]) bad("banned_word", withBody(`Open ${u} today.`));
+
+  // Lookalike hosts get no exemption and are refused.
+  for (const u of [
+    "demo.blockula.app.evil.com", "https://demo.blockula.app.evil.com", "https://demo.blockula.app.evil.com/api/validators",
+    "notdemo.blockula.app", "https://notdemo.blockula.app/api/validators",
+    "demo.blockula.appx.evil.com", "https://demo.blockula.appx.evil.com/",
+    "x.demo.blockula.app", "https://x.demo.blockula.app/api/validators",
+    "demo-blockula.app", "https://demo.blockula.app.co", "https://demo.blockula.app-x.com/", "https://blockula.app.demo.com/",
+    "https://demo.blockula.app@evil.com/", "https://user@demo.blockula.app/", "https://demo.blockula.app:8443/", "https://demo.blockula.app:443/",
+    "https://demo.blockula.app\\@evil.com/", "https://evil.com/demo.blockula.app", "https://evil.com/?u=https://demo.blockula.app", "https://demo.blockula.app%2f.evil.com/",
+  ]) {
+    assert.ok(!demoLinkExempt(u), u);
+    bad("banned_word", withBody(`Open ${u} today.`));
+  }
+  // An allowed link doesn't spare a lookalike beside it.
+  bad("banned_word", withBody("Open https://demo.blockula.app or x.demo.blockula.app today."));
+  // Not links at all: the word is prose.
+  for (const s of ["Open demo.blockula for more.", "Open demo.blockula.app-now for more.", "Open demo blockula.app for more.", "Mail a@demo.blockula.app for more."]) bad("banned_word", withBody(s));
 });
 
 test("future-value wording is refused", () => {
@@ -156,8 +200,8 @@ test("no wallet balance figures", () => {
 });
 
 test("links: allowlisted places only", () => {
-  for (const u of ["blockula.app", "https://blockula.app/terms", "docs.blockula.app/x", "github.com/jackdishman/blockula", "https://github.com/jackdishman/blockula/pull/256", "npmjs.com/package/@blockula/sdk", "https://www.npmjs.com/package/@blockula/mcp"]) assert.ok(urlAllowed(u), u);
-  for (const u of ["evil.com", "https://blockula.app.evil.com/", "notblockula.app", "github.com/jackdishman/blockula-fork", "github.com/someone/blockula", "npmjs.com/package/blockula", "http://blockula.app", "https://user@blockula.app/", "https://blockula.app:8443/", "bit.ly/x"]) assert.ok(!urlAllowed(u), u);
+  for (const u of ["blockula.app", "https://blockula.app/terms", "docs.blockula.app/x", "demo.blockula.app", "https://demo.blockula.app/api/validators", "github.com/jackdishman/blockula", "https://github.com/jackdishman/blockula/pull/256", "npmjs.com/package/@blockula/sdk", "https://www.npmjs.com/package/@blockula/mcp"]) assert.ok(urlAllowed(u), u);
+  for (const u of ["evil.com", "https://blockula.app.evil.com/", "https://demo.blockula.app.evil.com/", "demo.blockula.appx.evil.com", "notblockula.app", "github.com/jackdishman/blockula-fork", "github.com/someone/blockula", "npmjs.com/package/blockula", "http://blockula.app", "https://user@blockula.app/", "https://blockula.app:8443/", "bit.ly/x"]) assert.ok(!urlAllowed(u), u);
   bad("links", withBody("More at https://example.org/blockula today."));
   bad("links", withBody("More at t.co/abc today."));
   bad("links", withBody("More at blockula.app.evil.com today."));

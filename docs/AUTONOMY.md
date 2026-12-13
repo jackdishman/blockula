@@ -32,7 +32,8 @@ A1 to A5 are hard gates, never weights: a feature whose benchmark breaches one i
 | Question | Decision |
 |---|---|
 | Wait for the GREEN reserve (116.70 USDC) before starting? | No. Start hosting-only. The OpenRouter budget is 0 below one month of hosting cover. |
-| Treasury custody | A multisig is acceptable. The signers are not chosen. See [A 2-of-3 treasury](#a-2-of-3-treasury). |
+| Treasury custody | A 2-of-3 multisig is planned. Signer 1 is the project owner, signer 2 is the bot (`blockula-bat`), and signer 3 is to be chosen. Nothing is created on chain. See [A 2-of-3 treasury](#a-2-of-3-treasury). |
+| Links to the public chain in posts | Allowed: a post may link to `demo.blockula.app` and its subpaths. The word itself stays banned in prose. See the `banned_word` rule under [Posting pipeline](#posting-pipeline). |
 | X posting | The owner's own pay-as-you-go X API key is used, so posting needs hard usage and spend caps enforced by code, failing closed. See [The X API guard](#the-x-api-guard). |
 | A bot account on chain | Yes: the bot may hold a small FANG account of its own to create and award Hunts, under a cap. See [The bot's Hunt account](#the-bots-hunt-account). |
 
@@ -122,7 +123,7 @@ Nothing in Phase 0 can spend. When spending is built:
 
 | Control | Design |
 |---|---|
-| Cold treasury | The existing Base address. The agent never holds a treasury key. A 2-of-3 multisig is planned (below). |
+| Cold treasury | The existing Base address. Today the agent holds no treasury key. A 2-of-3 multisig is planned (below), in which the bot would hold one of the three keys and could never move anything alone. |
 | Ops hot wallet | A separate Base address holding at most `1.25 × H`, topped up weekly by a human or multisig transfer, or by an allowance with a cap per period. |
 | Spender | Deterministic code. No model is in the signing path. Its input is a typed payment request (payee id, amount, invoice hash), never free text. |
 | Payee allowlist | Each payee's address or checkout origin is pinned in signed config. Any other destination is refused and raises an alert. |
@@ -152,7 +153,7 @@ Built in Phase 0: the facts, template drafts, the linter, the fact check, the gu
 | `contrast` | No "Not X. Y." (a negating sentence, then a short corrective one), and no "not just". |
 | `fragment_triad` | No three sentences in a row of 3 words or fewer. |
 | `marketing` | No marketing adjectives (revolutionary, seamless, powerful, cutting-edge, game-changing, groundbreaking, innovative, robust, blazing, next-gen, world-class and the like). |
-| `banned_word` | Not the production-network word, "demo", "example", or "coin value". A link holding one fails too. |
+| `banned_word` | Not the production-network word, "demo", "example", or "coin value". A link holding one fails too, with one exception: the host of a link to `demo.blockula.app` (see below). |
 | `future_value` | No future-value wording: "will be worth", "to the moon", "early", "soon", "upside", "moon", "pump". |
 | `fang_wording` | In a post that mentions FANG: no buy, sell, invest, price, return, sale, or their inflections. Never APR or yield. |
 | `funders` | The people who give are "donors". Financing-role nouns fail. |
@@ -164,6 +165,15 @@ Built in Phase 0: the facts, template drafts, the linter, the fact check, the gu
 | `address` | No `0x` or `boo1` address that isn't on the allowlist. |
 | `balance_figure` | No wallet balance figure. |
 | `links` | Links only to `blockula.app` and its subdomains, `github.com/jackdishman/blockula`, and `npmjs.com/package/@blockula`. |
+
+**Links to `demo.blockula.app`.** A post may link to the public chain's node: `https://demo.blockula.app`, or a path on it such as `https://demo.blockula.app/api/validators`. The linter finds each link, parses its host, and blanks that host out before the banned-word check only when it is exactly `demo.blockula.app` (any letter case, with `https://`, `http://` or no scheme, and no port or user part). Nothing else is spared:
+
+- The word in prose fails, with or without an allowed link beside it.
+- The word in an allowed link's path, query or fragment fails (`demo.blockula.app/demo`).
+- A lookalike host fails: `demo.blockula.app.evil.com`, `demo.blockula.appx.evil.com`, `x.demo.blockula.app`, `notdemo.blockula.app`. Any other host that holds the word fails, even inside a longer label.
+- An `http://` link is spared the word rule and still fails `links`, like every `http://` link.
+
+The templates use this for their tinker hook: the validators and Hunts drafts point at an `/api` path on `https://demo.blockula.app`. Their prose never uses the word.
 
 **Fact check.** Every chain claim is read again from two nodes (`services/autonomy/config/autonomy.json`). Both must be on the pinned chain `blockula-demo-2`, report the same genesis hash, and give the value the draft states. Repository claims are read again from the files. A mismatch, a failed read, a second node that is unset, or a digit no claim covers kills the draft.
 
@@ -260,7 +270,7 @@ A donation is a gift: nothing is owed for it ([DONATIONS.md](DONATIONS.md)). Don
 | Prompt injection (issues, PRs, Hunt titles, memos, proposals, X replies) | A tool-less reader turns each item into a fixed schema. Privileged agents see only the schema. The poster never reads inbound X text |
 | Malicious PR | No bot merge outside M2's path allowlist. Required checks and the replay gate. Dependency changes are human-only |
 | Governance capture | The chain's quorum floor, deposit, supermajority and timelock. The bot does not vote |
-| Key theft | No treasury key on the runner. Capped hot wallet. Every key has a cap and an expiry |
+| Key theft | No treasury key on the runner today. In the planned 2-of-3, the bot's key alone moves nothing. Capped hot wallet. Every key has a cap and an expiry |
 | Budget drain | Deterministic spender, pinned prices, three caps, provider-side credit limits, automatic halt |
 | Abuse of the X key | The X guard: hard caps on posts, calls and estimated spend, failing closed |
 | Sybil donors and funders | Square root with a hard cap, a 5% channel cap, two-sided links, Soul gating, FANG amounts ignored |
@@ -282,11 +292,32 @@ A dead-man rule runs the other way: with no signed owner heartbeat for 30 days, 
 
 ## A 2-of-3 treasury
 
-Planned. The owner has said a multisig is acceptable. **The signers are undecided**, and nothing below is set up.
+Planned. The owner has said a multisig is acceptable, and two of the three signers are decided. **No multisig was created on chain, no key was generated and nothing was signed.** The plan is recorded in `services/autonomy/config/multisig.json` (`"planned": true`, `"created_onchain": false`), which a test reads and nothing else does.
+
+| Signer | Holder | Blockula side | Base Safe side |
+|---|---|---|---|
+| 1 | The project owner | Identity recorded (below). Takes part with an owner key on the shared account | The owner's Base signer address. Still needed: it is not known yet |
+| 2 | The bot (`blockula-bat`) | Its owner key does not exist yet: the bot's Hunt account key was never generated | Would need a Base key held by the bot. Planned, with its custody to decide |
+| 3 | To be chosen | To be chosen | To be chosen |
+
+The threshold is 2.
+
+### Signer 1's identity on Blockula
+
+Read on 2026-12-13 from `https://demo.blockula.app`, with GETs only:
+
+- The name `dish.boo` is owned by the account `boo1tzvyaqpxfy362zdrvnzvd3f6v56c439vcycfjn46fj9m5le898hsj6r9t4` (`/api/name/dish`).
+- That account has one owner key, labelled "original key", an ML-DSA-65 key with key id `58984e80264923a509a364c4c6c53a65358ac4acc130994eba4c8bba7f2729ef`.
+
+This says who signer 1 is. It does not make that account a member of anything, because of how the protocol works: **a Blockula multisig's members are owner keys on the one shared account, never other accounts.** `MultisigCreate` requires its `owners` to be exactly the shared account's current owner keys, and a key joins an account only by `AddKey` with its own proof of possession (the details are under [Blockula side](#blockula-side-what-exists-today)). So the account that owns `dish.boo` can't be listed as a member of another account's multisig. Signer 1 takes part with an owner key added to the shared 2-of-3 account. The plain way is that each signer controls one owner key on that account, three keys in all. Listing whole accounts as members would take a protocol change, which is not planned.
+
+Which key signer 1 adds to the shared account is the owner's choice when the account is made: a key can be on more than one account, so it could be the key recorded above or a new one. Nothing is chosen or added yet.
+
+`dish.boo` is never used to fund anything: not the shared account, not the bot's Hunt account.
 
 ### Base USDC side
 
-The treasury is one ordinary address on Base, held by the owner's key. The plan is a standard **Safe with a 2-of-3 threshold on Base**: the USDC moves to the Safe's address, any spend needs two of three signers, and the autonomy runner is never one of them. Moving means a new treasury address, so the donation service's `TREASURY` (`services/autonomy/config/autonomy.json` and `services/donations/src/config.ts`), the docs and the wallet's Donate page would all change with it. Until signers are chosen the treasury stays as it is.
+The treasury is one ordinary address on Base, held by the owner's key. The plan is a standard **Safe with a 2-of-3 threshold on Base**: the USDC moves to the Safe's address and any spend needs two of three signers. Signer 1 is the owner's Base signer address, which is still needed. Signer 2 would be a Base key held by the bot, so that key's custody has to be decided before the Safe is made: whichever process holds it can give one of the two approvals a spend needs, and never both. Signer 3 is to be chosen. Moving means a new treasury address, so the donation service's `TREASURY` (`services/autonomy/config/autonomy.json` and `services/donations/src/config.ts`), the docs and the wallet's Donate page would all change with it. Until all three signer addresses are known the treasury stays as it is.
 
 ### Blockula side: what exists today
 
@@ -304,7 +335,7 @@ The treasury is one ordinary address on Base, held by the owner's key. The plan 
 
 Clients exist too: `blockula multisig create | propose | approve | show`, the SDK's `multisigCreate`, `multisigPropose` and `multisigApprove`, the wallet's **Shared accounts** pages, and the MCP's `multisig_show`, `multisig_propose_send` and `multisig_approve` ([GOVERNANCE.md](GOVERNANCE.md), "Multisig accounts").
 
-So a 2-of-3 for a Blockula-side ops or bot account needs **no node change**. It needs three people's owner keys added to one account with their grant codes, then one `MultisigCreate` with `threshold: 2`. A bot key can be one of the three owners: it could propose a `CreateHunt` or an `AwardHunt`, and nothing would happen until a person approved it. Or the bot can hold a session key on the account, which can only send transfers within its limit. Both are planned, and neither is set up.
+So a 2-of-3 for a Blockula-side ops or bot account needs **no node change**. It needs the three signers' owner keys added to one account with their grant codes, then one `MultisigCreate` with `threshold: 2`. In the plan above the bot's key is one of the three owners: it could propose a `CreateHunt` or an `AwardHunt`, and nothing would happen until a person approved it. Or the bot can hold a session key on the account, which can only send transfers within its limit. Both are planned, and neither is set up.
 
 ### What a program could do
 
@@ -365,6 +396,6 @@ The balance cap can't be enforced by the account itself (anyone can send FANG to
 
 - Whether Fly and Porkbun take USDC. If not, the owner's card pays and the engine reimburses one pinned address at the pinned price.
 - X's pay-as-you-go prices, to replace the guard's placeholder costs.
-- The treasury's three signers.
+- The treasury's third signer, the owner's Base signer address, and who holds the bot's Base key.
 - Who sponsors the bot's contribution claims, if it makes any.
 - Where veto notices go, and what counts as a signed veto and heartbeat.

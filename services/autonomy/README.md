@@ -33,7 +33,7 @@ The shadow run exits non-zero only on an internal error (a broken state file, a 
 1. **Balance** (`src/base.ts`). `balanceOf(treasury)` on USDC on Base, from two endpoints that must be on chain 8453 and agree on the block's hash and the balance, 30 blocks under the lower head. The HTTP client refuses every method but `eth_chainId`, `eth_blockNumber`, `eth_getBlockByNumber` and `eth_call`. When they disagree or one fails, the balance goes unread and no runway is computed.
 2. **Budget** (`src/budget.ts`). From `config/obligations.json`: `H`, the months of cover, the mode (GREEN, YELLOW, RED, ZERO) with its 72-hour wait before any improvement, the bill queue in tier then due-date order with what it would pay and when, and the OpenRouter budget. All in bigint millionths of a dollar. Nothing is paid.
 3. **Facts and drafts** (`src/facts.ts`, `src/drafts.ts`). Counts and versions from `/api/status`, `/api/validators`, `/api/hunts` and the repository, never a stranger's text. Drafts come from fixed templates, each with its claims `{id, span, value, source}`.
-4. **Linter** (`src/linter.ts`). The rules are listed in [docs/AUTONOMY.md](../../docs/AUTONOMY.md#posting-pipeline). Every violation comes back with its rule id.
+4. **Linter** (`src/linter.ts`). The rules are listed in [docs/AUTONOMY.md](../../docs/AUTONOMY.md#posting-pipeline). Every violation comes back with its rule id. The word "demo" is banned in prose, and a link to `demo.blockula.app` or a path on it is allowed: the linter parses each link's host and blanks it out before the banned-word check only when it is exactly that host (`demoLinkExempt`, `maskDemoLinks`). A lookalike host (`demo.blockula.app.evil.com`, `x.demo.blockula.app`, `notdemo.blockula.app`), the word in a link's path, and the word beside an allowed link all still fail.
 5. **Fact check** (`src/factcheck.ts`). Each chain claim is read again from both nodes in `config/autonomy.json`, which must be on `blockula-demo-2` with the same genesis hash and give the value the draft states. Fewer than two nodes, a failed read, a mismatch, or a digit no claim covers fails the draft.
 6. **X guard** (`src/xguard.ts`). Asked once per draft. It refuses: `shadow`.
 7. **Audit log** (`src/audit.ts`). Every step is appended to `state/audit.jsonl`, each entry holding the hash of the one before, in the format of `services/donations/src/ledger.ts`. A log that doesn't verify is never appended to.
@@ -46,6 +46,7 @@ The shadow run exits non-zero only on an internal error (a broken state file, a 
 | `config/obligations.json` | Each service, its tier, its monthly USD (as text) and when it is due. `dueDay` values are assumptions until an invoice says otherwise |
 | `config/x-guard.json` | The X guard's phase, caps and estimated cost per call kind |
 | `config/bot-account.json` | The proposed caps for the bot's Hunt account |
+| `config/multisig.json` | The planned 2-of-3: threshold 2, signer 1 the owner (with the Blockula account and owner key id that identify them), signer 2 the bot (`blockula-bat`, no key yet), signer 3 to be chosen. A record only: `"created_onchain": false`, and only a test reads it. See [docs/AUTONOMY.md](../../docs/AUTONOMY.md#a-2-of-3-treasury) |
 
 The second node is `http://blockula-demo-v2.fly.dev:7070`, the address [deploy/README.md](../../deploy/README.md) gives for the chain's second validator. If it doesn't answer, every draft with a chain claim fails: that is the intended result, not an error. Put another independent node in `nodes` to change it.
 
@@ -65,4 +66,4 @@ Every X API call, in any future phase, goes through `XGuard.authorize(kind)` fir
 
 ## Tests
 
-`npm test` runs offline: the network is replaced by in-memory endpoints and nodes (`test/fake.ts`), and files go to temporary folders. They cover the design's worked examples (21 and 500 USDC), every mode boundary, the 72-hour wait, a good and a bad post for every linter rule, every fact-check failure, every cap and fail-closed path of the X guard, audit-log tampering, and a whole shadow run.
+`npm test` runs offline: the network is replaced by in-memory endpoints and nodes (`test/fake.ts`), and files go to temporary folders. They cover the design's worked examples (21 and 500 USDC), every mode boundary, the 72-hour wait, a good and a bad post for every linter rule (with the allowed `demo.blockula.app` links and their lookalikes), the planned multisig's record, every fact-check failure, every cap and fail-closed path of the X guard, audit-log tampering, and a whole shadow run.

@@ -3,7 +3,9 @@
  * discarded, never repaired. `lint` returns every violation, each with its rule id.
  *
  * The word rules read the whole text, links included: a link whose host or path holds a banned
- * word fails like any other use of it.
+ * word fails like any other use of it. The one exception is the host of a link to
+ * demo.blockula.app, the public chain's own address: that host is masked before the banned-word
+ * check, and nothing else is. The word stays banned in prose, in a link's path and in any other host.
  */
 
 export interface LintClaim {
@@ -79,6 +81,40 @@ export function urlAllowed(link: string): boolean {
   return false;
 }
 
+/** The one host whose name holds a banned word and may still be linked. */
+export const DEMO_HOST = "demo.blockula.app";
+
+/**
+ * Whether a link's host is exactly demo.blockula.app: written that way in the link (any case,
+ * with https://, http:// or no scheme, and no port or user) and parsed to that host. A lookalike
+ * (demo.blockula.app.evil.com, x.demo.blockula.app, notdemo.blockula.app) is not.
+ */
+export function demoLinkExempt(link: string): boolean {
+  const scheme = /^https?:\/\//i.exec(link)?.[0] ?? "";
+  const rest = link.slice(scheme.length);
+  if (rest.slice(0, DEMO_HOST.length).toLowerCase() !== DEMO_HOST) return false;
+  if (rest.length > DEMO_HOST.length && !"/?#".includes(rest[DEMO_HOST.length])) return false;
+  let u: URL;
+  try {
+    u = new URL(scheme === "" ? `https://${link}` : link);
+  } catch {
+    return false;
+  }
+  return u.hostname.toLowerCase() === DEMO_HOST && u.username === "" && u.password === "" && u.port === "";
+}
+
+/** The text with the host of every link to demo.blockula.app blanked out, and everything else (a path included) as written. */
+export function maskDemoLinks(text: string): string {
+  return text.replace(URL_RE, (token) => {
+    if (!demoLinkExempt(token.replace(/[.,;:!?]+$/, ""))) return token;
+    const at = /^https?:\/\//i.exec(token)?.[0].length ?? 0;
+    return token.slice(0, at) + "\u0000".repeat(DEMO_HOST.length) + token.slice(at + DEMO_HOST.length);
+  });
+}
+
+/** The host of a link as written, lowercase: what stands before the first `/`, `\`, `?` or `#`. */
+const writtenHost = (link: string) => link.replace(/^https?:\/\//i, "").split(/[/?#\\]/)[0].toLowerCase();
+
 /** X's weighted length: a link counts 23, most Latin text 1 a character, everything else 2. */
 export function weightedLength(text: string): number {
   const light = (cp: number) => cp <= 0x10ff || (cp >= 0x2000 && cp <= 0x200d) || (cp >= 0x2010 && cp <= 0x201f) || (cp >= 0x2032 && cp <= 0x2037);
@@ -145,7 +181,7 @@ export const MARKETING_ADJECTIVES = [
 ] as const;
 const MARKETING = list(MARKETING_ADJECTIVES);
 
-/** Plain word boundaries, so a banned word inside a hyphenated id or a link is caught too. */
+/** Plain word boundaries, so a banned word inside a hyphenated id or a link is caught too. It runs over `maskDemoLinks(text)`. */
 const BANNED = /\b(?:mainnet|demos?|examples?|coin value|token value|coin'?s value|token'?s value)\b/gi;
 const FUTURE_VALUE = list(["will be worth", "worth more", "to the moon", "moon(?:ing|shot)?", "early", "earlybird", "soon", "upside", "pump(?:s|ed|ing)?", "appreciat(?:e|es|ed|ing|ion)", "gains?", "profit(?:s|able)?", "airdrops?", "10x", "100x", "get in (?:now|before)"]);
 const FANG = /(?<![\w-])FANG(?![\w-])/i;
@@ -197,7 +233,10 @@ export function lint(input: LintInput, opts: LintOptions = {}): Violation[] {
   }
 
   for (const w of found(MARKETING, text)) add("marketing", `marketing word "${w}"`);
-  for (const w of found(BANNED, text)) add("banned_word", `banned word "${w}"`);
+  const banned = new Set(found(BANNED, maskDemoLinks(text)));
+  // Any other host that holds the word fails, whether or not it stands there as a word of its own (notdemo.blockula.app).
+  if (urls.some((u) => !demoLinkExempt(u) && writtenHost(u).includes("demo"))) banned.add("demo");
+  for (const w of banned) add("banned_word", `banned word "${w}"`);
   for (const w of found(FUTURE_VALUE, text)) add("future_value", `future-value wording "${w}"`);
   if (FANG.test(text)) for (const w of found(FANG_TRADE, text)) add("fang_wording", `"${w}" in a post that mentions FANG`);
   for (const w of found(APR_YIELD, text)) add("fang_wording", `"${w}"`);
