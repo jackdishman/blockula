@@ -4,6 +4,7 @@ One line per pull request merged into `main`: a sentence a language model wrote 
 
 ## Unreleased
 
+- 2026-12-13: Adds services/autonomy package with budget engine, post drafter, fact checker, X API guard, audit log, shadow CLI, bot-account script, configs, tests and docs/AUTONOMY.md; updates DONATIONS.md, PUBLIC-CHAIN.md, README.md, services/donations/README.md and root package.json workspaces. ([#258](https://github.com/jackdishman/blockula/pull/258), [`956aa85`](https://github.com/jackdishman/blockula/commit/956aa855563fc2e04c0849c24b2205de9d1d43b2))
 - 2026-12-12: Updates baseRpcs in deploy/donations/donations.json to publicnode and BlockPI endpoints. ([#256](https://github.com/jackdishman/blockula/pull/256), [`4b97b4b`](https://github.com/jackdishman/blockula/commit/4b97b4b3cab72d8d1c0f0e5ba4f2cbd743a20ed5))
 
 ## v1.0.17 (2026-12-11)
