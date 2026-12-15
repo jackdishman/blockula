@@ -27,8 +27,8 @@
   },
   "license": "MIT",
   "dependencies": {
-    "@noble/hashes": "2.4.0",
-    "@noble/post-quantum": "0.7.1",
+    "@noble/hashes": "2.5.0",
+    "@noble/post-quantum": "0.8.0",
     "@scure/base": "2.4.0"
   },
   "devDependencies": {
