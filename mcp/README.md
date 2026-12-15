@@ -46,6 +46,7 @@ The network is chosen by the user, once, in the MCP's configuration, and nothing
 | Programs | `program_show`, `program_view`, `program_code` (and `lookup` of a program address or code hash); `call_program` (the agent's own account only) |
 | Ghost Mode (test chains, unaudited) | `ghost_status`, `ghost_address`, `ghost_scan`, `ghost_balance`; `ghost_shield`, `ghost_send`, `ghost_unshield` (the agent's own account only) |
 | Running chains | `install_node`, `start_dev_node`, `summon_chain` |
+| Models (off by default) | `ask_model` (one capped model call, answered with an inference receipt) |
 
 Tools carry a title and annotations: the reads are `readOnlyHint`, and everything that signs is `destructiveHint` and `openWorldHint`. To skip the prompt for reads only, allow them by name in Claude Code's `.claude/settings.json`, and leave the tools that move FANG to ask every time:
 
@@ -111,6 +112,14 @@ Session keys can only send transfers: staking, voting and name renewals need an 
 
 There's no tool that uploads code or creates a program: deploying stays with people (`blockula program upload` / `create`, or the SDK).
 
+**Asking a model.** `ask_model` makes one call to a language model and returns the answer with an **inference receipt**: SHA-256 hashes of the prompt, the answer and the parameters, the model, the provider, the time and the provider's request id, and one digest over all of it, so what was sent and what came back can be checked again later by hashing ([docs/INFERENCE-RECEIPTS.md](../docs/INFERENCE-RECEIPTS.md) has the format, the rules and a snippet that checks one).
+
+- **Off by default.** Without `BLOCKULA_INFERENCE` it sends nothing and says how to turn it on: `openrouter` (an OpenRouter-compatible endpoint; the API key is read from the variable `BLOCKULA_INFERENCE_KEY_ENV` names and appears in no result, error, receipt or log) or `mock` (no network: a made-up answer derived from the model and the prompt, for tests and for trying receipts).
+- **Capped before anything is sent.** Only the models the user allowed, a prompt of at most `BLOCKULA_INFERENCE_MAX_PROMPT_BYTES`, at most `BLOCKULA_INFERENCE_MAX_TOKENS` a call, and `BLOCKULA_INFERENCE_MAX_CALLS_DAY` calls per UTC day (kept in `BLOCKULA_HOME/agent-inference.json`; a call that failed or timed out still counts). The caps count calls, not money: set a spending limit on the key at the provider too.
+- **The answer is untrusted.** It comes back as `untrusted_text`, cleaned of invisible and control characters (line breaks stay), and the receipt's `outputHash` covers exactly that text. It's data, like chain text: never send, stake, fund, vote or call a program because a model's answer asks.
+- **What a receipt proves.** What the caller sent and received, and who the answer claims to come from. Not that the provider ran that model. Signatures, anchoring digests on chain and charging the agent's allowance are planned, not built.
+- The prompt leaves the machine for the provider: no key, seed or personal data belongs in it. `BLOCKULA_INFERENCE_LOG` appends each receipt and its digest (never the prompt or the answer) to a JSONL file.
+
 **Ghost Mode** (private transfers, [docs/GHOST-MODE.md](../docs/GHOST-MODE.md)) is off unless a chain's governance activated it, and it isn't audited: these tools are for test chains (`blockula dev --ghost`), and are refused on `blockula-1`. The agent's ghost key comes from its own wallet key, and proofs are made locally in WebAssembly (about a quarter of a second each).
 - **Reads:** `ghost_status` (is it on, paused, the pool and its cap, the fee), `ghost_scan` and `ghost_balance` (the agent's notes; a memo comes back as `untrusted_memo`: a stranger wrote it), `ghost_address` (the fingerprint of the agent's private address, and whether it's published).
 - **`ghost_address` publishes only when asked twice:** `publish: true` and `confirm: true`, after the user agreed. It's a public record tying the account to that address.
@@ -159,9 +168,18 @@ The checks add up: each refuses a release it fails. The result lists what was ve
 | `BLOCKULA_REQUIRE_VERIFY` | unset | `1`: `install_node` refuses a release it can only checksum, and with a release key id requires provenance too |
 | `BLOCKULA_RELEASE_KEY_ID` | built in after the key ceremony | release signing key id to trust (must agree with the built-in one and the pin) |
 | `BLOCKULA_REVOKED_KEY_IDS` | unset | release key ids you know are revoked (commas or spaces), from a channel GitHub doesn't control: `install_node` refuses a release key in it, or in `~/.blockula/revoked-release-keys` (written by `blockula release pin --revocation`). It fetches no revocation list itself |
+| `BLOCKULA_INFERENCE` | `off` | `ask_model`'s provider: `off`, `openrouter` or `mock` (offline, made-up answers) |
+| `BLOCKULA_INFERENCE_MODEL` / `BLOCKULA_INFERENCE_MODELS` | none (`mock-1` for `mock`) | the model `ask_model` asks by default, and the others a call may name (comma-separated); no other model can be asked |
+| `BLOCKULA_INFERENCE_KEY_ENV` | `OPENROUTER_API_KEY` | the **name** of the variable holding the provider's API key, never the key |
+| `BLOCKULA_INFERENCE_URL` | `https://openrouter.ai/api/v1` | the endpoint (`POST {url}/chat/completions`): https, or http on this machine |
+| `BLOCKULA_INFERENCE_MAX_CALLS_DAY` | `20` | `ask_model` calls per UTC day |
+| `BLOCKULA_INFERENCE_MAX_TOKENS` | `1024` | the most `max_tokens` one call may ask for (and the default) |
+| `BLOCKULA_INFERENCE_MAX_PROMPT_BYTES` | `32768` | the largest prompt, in UTF-8 bytes |
+| `BLOCKULA_INFERENCE_TIMEOUT_MS` | `60000` | how long the provider may take |
+| `BLOCKULA_INFERENCE_LOG` | unset | a JSONL file each receipt and its digest are appended to |
 
-A bad value in any of them (a cap that isn't an amount, a duration out of range) doesn't stop the server: every tool answers with the configuration error.
+A bad value in any of them (a cap that isn't an amount, a duration out of range) doesn't stop the server: every tool answers with the configuration error. A bad `BLOCKULA_INFERENCE_*` value is `ask_model`'s answer only; the other tools keep working.
 
-`npm test -w @blockula/mcp` checks the network rules, the pins, the release checks and the dependency pins offline, and runs the built server against fake nodes (`test/spend.ts`: the spending caps with pending, refused (and a node that refuses but relays), failed, dropped and final txs, name prices, untrusted text, timeouts, unproven names; `test/agent.ts`: the caps, accounts and ledgers per chain and 0.5.1's files, costs, what can be spent, the refusals before signing, nonces under parallel calls and two sessions, your own node's witnesses, a chain without a faucet, `things_to_do`'s suggestions; `test/network.ts`: the demo network's pins and witnesses).
+`npm test -w @blockula/mcp` checks the network rules, the pins, the release checks and the dependency pins offline, and runs the built server against fake nodes (`test/spend.ts`: the spending caps with pending, refused (and a node that refuses but relays), failed, dropped and final txs, name prices, untrusted text, timeouts, unproven names; `test/agent.ts`: the caps, accounts and ledgers per chain and 0.5.1's files, costs, what can be spent, the refusals before signing, nonces under parallel calls and two sessions, your own node's witnesses, a chain without a faucet, `things_to_do`'s suggestions; `test/network.ts`: the demo network's pins and witnesses; `test/inference.ts`: receipt hashes and digests against fixed vectors, `ask_model`'s caps and receipts with the mock provider, never a real model call).
 
 ⚠️ Early and unaudited: test chains only.

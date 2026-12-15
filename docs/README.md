@@ -25,6 +25,7 @@
 | [INTEGRATION.md](INTEGRATION.md) | For apps, services and bots that hold a chain's units for others |
 | [X-LINKING.md](X-LINKING.md) | Linking an X account to a Blockula account: the proof post, the on-chain record, checking a link, unlinking |
 | [DONATIONS.md](DONATIONS.md) | Donating USDC on Base to help pay for hosting: linking a Base wallet, the FANG thank-you tiers, the addresses, checking the public ledger (running, with thank-yous switched off) |
+| [INFERENCE-RECEIPTS.md](INFERENCE-RECEIPTS.md) | Inference receipts: a checkable record of a model call (hashes of the prompt, the answer and the parameters under one digest), the MCP's `ask_model`, what a receipt proves, and what is planned |
 | [AUTONOMY.md](AUTONOMY.md) | Autonomous Blockula: the budget engine, the posting pipeline and its linter, the X API guard, a 2-of-3 treasury, the bot's Hunt account, and what Phase 0 (shadow) does today |
 | [PQ-TRANSPORT.md](PQ-TRANSPORT.md) | How validators' connections are keyed post-quantum |
 | [REPLAY.md](REPLAY.md) | The v1 replay gate every change to the node passes |

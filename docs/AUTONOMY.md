@@ -142,6 +142,8 @@ facts -> draft -> linter -> fact check (two nodes + repo) -> X guard -> veto win
 
 Built in Phase 0: the facts, template drafts, the linter, the fact check, the guard and the audit log. Planned: a model that drafts from the fact pack, the veto window, and posting.
 
+**Model calls (planned).** Phase 0 calls no model. When the drafter does, each call will be recorded in the audit log as an entry holding its inference receipt and the receipt's digest ([INFERENCE-RECEIPTS.md](INFERENCE-RECEIPTS.md): hashes of the prompt, the output and the parameters, the model, the provider, the time and the provider's request id). The receipt format's code has no dependency but `node:crypto` and writes JSON the way this log's `canonical` does, so the service can use it as it is, and the log's hash chain then covers every receipt.
+
 **Facts.** The drafter sees only a fact pack built by code: counts and versions from `/api/status`, `/api/validators` and `/api/hunts`, the newest version in `CHANGELOG.md`, and doc paths. It gets no replies, mentions, DMs, issue bodies, Hunt titles, memos or labels. Each number, version and path in a draft is a claim `{span, value, source}`.
 
 **Linter rules.** Deterministic. A draft that fails is discarded, never repaired. Every violation is returned with its rule id.
