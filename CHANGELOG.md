@@ -4,6 +4,7 @@ One line per pull request merged into `main`: a sentence a language model wrote 
 
 ## Unreleased
 
+- 2026-12-15: Adds inference receipts and ask_model tool to @blockula/mcp with v1 receipt format, OpenRouter-compatible provider, mock provider, per-call and per-day caps, and verification logic. ([#271](https://github.com/jackdishman/blockula/pull/271), [`03ebdcd`](https://github.com/jackdishman/blockula/commit/03ebdcdfa845d57313834fafea376f0b0d20ea42))
 - 2026-12-13: Adds CI step running autonomy tests, allows demo.blockula.app links in linter, records planned 2-of-3 multisig signers in config/multisig.json. ([#260](https://github.com/jackdishman/blockula/pull/260), [`7b46dd6`](https://github.com/jackdishman/blockula/commit/7b46dd6ffe8adb0b0caf44741dc6bc2e338b6e21))
 - 2026-12-13: Adds services/autonomy package with budget engine, post drafter, fact checker, X API guard, audit log, shadow CLI, bot-account script, configs, tests and docs/AUTONOMY.md; updates DONATIONS.md, PUBLIC-CHAIN.md, README.md, services/donations/README.md and root package.json workspaces. ([#258](https://github.com/jackdishman/blockula/pull/258), [`956aa85`](https://github.com/jackdishman/blockula/commit/956aa855563fc2e04c0849c24b2205de9d1d43b2))
 - 2026-12-12: Updates baseRpcs in deploy/donations/donations.json to publicnode and BlockPI endpoints. ([#256](https://github.com/jackdishman/blockula/pull/256), [`4b97b4b`](https://github.com/jackdishman/blockula/commit/4b97b4b3cab72d8d1c0f0e5ba4f2cbd743a20ed5))
