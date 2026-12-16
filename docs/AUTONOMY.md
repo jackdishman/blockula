@@ -36,6 +36,10 @@ A1 to A5 are hard gates, never weights: a feature whose benchmark breaches one i
 | Links to the public chain in posts | Allowed: a post may link to `demo.blockula.app` and its subpaths. The word itself stays banned in prose. See the `banned_word` rule under [Posting pipeline](#posting-pipeline). |
 | X posting | The owner's own pay-as-you-go X API key is used, so posting needs hard usage and spend caps enforced by code, failing closed. See [The X API guard](#the-x-api-guard). |
 | A bot account on chain | Yes: the bot may hold a small FANG account of its own to create and award Hunts, under a cap. See [The bot's Hunt account](#the-bots-hunt-account). |
+| Veto notices, alerts, and heartbeats (2026-12-16) | On X through `@BlockulaChain`. Outbound notices use deterministic templates behind `XGuard`. Inbound owner vetoes, heartbeats and halts use compact cryptographically signed tokens (`bkctl1.…`) parsed strictly by code from the pinned owner X handle (never passed to a model). |
+| Vendors that do not take USDC (2026-12-16) | Direct USDC only: the spender pays direct-USDC payees only and holds/skips any vendor that does not accept USDC (`not_direct_usdc`). |
+| Base key custody (2026-12-16) | Separate capped ops hot-wallet key on VM B (at most `1.25 × H`); 2-of-3 Base Safe Signer 2 key stays isolated on separate custody until Phase 3. |
+| Agent co-governance names (2026-12-16) | **The Moon** (North Star agent: suggests work and checks alignment on a separate model provider) and **The Bat** (`blockula-bat`, implementor). |
 
 ## What Phase 0 does
 
@@ -63,13 +67,16 @@ It exits non-zero only on an internal error. An endpoint that doesn't answer, a 
 | Piece | Where |
 |---|---|
 | Budget engine | `services/autonomy/src/budget.ts`, `config/obligations.json` |
-| Balance reader | `src/base.ts` |
-| Fact pack and drafter | `src/facts.ts`, `src/drafts.ts` |
-| Copy linter | `src/linter.ts` |
-| Two-node fact check | `src/factcheck.ts` |
-| X API guard | `src/xguard.ts`, `config/x-guard.json` |
+| Balance reader and Base USDC executor | `src/base.ts`, `src/base-tx.ts`, `src/spender.ts` |
+| Fact pack, drafter, OpenRouter client and receipts | `src/facts.ts`, `src/drafts.ts`, `src/drafter.ts`, `src/openrouter.ts`, `src/receipt.ts` |
+| Copy linter and two-node fact check | `src/linter.ts`, `src/factcheck.ts` |
+| X API guard, X control channel and posting coordinator | `src/xguard.ts`, `src/x-control.ts`, `src/poster.ts`, `config/x-guard.json` |
+| Control plane, watchdog and rollout exit tracker | `src/control.ts`, `src/watchdog.ts`, `src/rollout.ts` |
+| Co-governance (The Moon / The Bat), memory/skills, task board, quarantine, donor prefs, GitHub client and weekly report | `src/governance.ts`, `src/memory.ts`, `src/task-board.ts`, `src/quarantine.ts`, `src/donor-prefs.ts`, `src/github.ts`, `src/weekly.ts` |
+| 2-of-3 multisig readiness helper | `src/multisig-plan.ts`, `config/multisig.json` |
 | Audit log | `src/audit.ts` |
-| Bot account script | `src/bot-account.ts`, `config/bot-account.json` |
+| Bot account script, Hunt cap guard and executor | `src/bot-account.ts`, `src/hunt-guard.ts`, `src/hunts.ts`, `config/bot-account.json` |
+| VM B shadow runner deployment | `deploy/autonomy/` |
 
 ## Budget engine
 
@@ -208,18 +215,57 @@ It fails closed: a missing or unreadable config, a missing or corrupt counter fi
 
 `phase` is 0 in the config, and in phase 0 every call is refused with the reason `shadow`. A second lock is in the code: `CODE_PHASE_CEILING` is 0, so a config that asks for a higher phase is refused until the code changes too. Phase 0 code loads no X credential.
 
-## Feature selection (planned)
+## Co-governance: The Moon, The Bat, and people
+
+Blockula governs itself through two separated agent roles alongside human maintainers, on-chain token governance and donors. Neither agent acts unilaterally over people, and neither can rewrite its own charter.
+
+| Role | Name | Reads | Can do | Holds |
+|---|---|---|---|---|
+| North Star agent | **The Moon** | Objective metrics (`U1/U3`, `G1` to `G5`, `A1` to `A5`, `S1`), quarantined issue/Hunt schemas, capped donor preferences (5% max), passed on-chain proposals, and diffs/benchmarks | Rank candidates, write specs, and issue a receipted alignment verdict (`approve`, `revise` or `reject`) on every pull request from The Bat. Block-only | Nothing (no write token, no merge key, no spend key) |
+| Implementor | **The Bat** (`blockula-bat`) | Repository, specs approved by The Moon, maintainers or passed on-chain proposals | Work in a sandbox, push to a fork, open pull requests, and (under caps) open/award Hunts | A fork-only token and (when enabled) its capped Hunt account key |
+| People | Maintainers, voters and donors | Everything | Vote on chain (passed proposals bind both agents), merge PRs, veto queued actions, cut releases, and hold kill switches and the charter | Merge keys, release keys, on-chain voting power, halt authority and multisig keys |
+
+**The three-way check.**
+
+1. **The Moon suggests, never builds.** Every week, code scores candidates against the rubric below (pinning any passed on-chain governance proposal to the top) and The Moon turns top candidates into concrete specs. People can add, reprioritize or veto any spec.
+2. **The Bat builds, never sets its own roadmap or merges.** The Bat implements only approved specs in a sandbox. It never edits `.github/workflows`, never force-pushes, and never bypasses required checks or the replay gate ([REPLAY.md](REPLAY.md)).
+3. **The Moon checks The Bat on a different model provider.** Before a pull request is eligible for merge, The Moon reviews the diff and benchmark results against the spec, the North Star and every `A1` to `A5` host-access gate, logging a v1 inference receipt ([INFERENCE-RECEIPTS.md](INFERENCE-RECEIPTS.md)) into `audit.jsonl`. A breach of any `A1` to `A5` gate or a same-provider review fails closed.
+4. **People stay sovereign and own the charter.** Neither The Moon nor The Bat can edit `docs/AUTONOMY.md`, the scoring rubric, `A1` to `A5` gates, `services/autonomy/src/{control,spender,xguard,governance,hunt-guard}.ts`, dependency manifests, workflows, deploy scripts, consensus, crypto or state format without human review and merge. Neither agent votes on chain.
+
+### Memory, skillsets, and persona (`src/memory.ts`)
+
+Both **The Moon** and **The Bat** maintain persistent, auditable context in `moon-memory.json` and `bat-memory.json` (inspectable with `npm run memory -w @blockula/autonomy -- moon|bat`) so they evolve with experience rather than starting blank on every run:
+
+- **Persona and logbook:** each agent carries its own steward or builder voice and records concise, plain-English journal entries after runs and reviews.
+- **Learned lessons:** structured takeaways tied to a provenance ref (a PR, alignment review, benchmark, or postmortem) and objective tags.
+- **Growing skillset:** named, versioned playbooks (e.g. `host-access-audit`, `spec-scoping`, `fork-pr-workflow`, `two-node-verification`) tracking steps, verification commands, and success/failure counts across real runs.
+- **Advisory only (hard security boundary):** memory never grants authority and can never relax `A1` to `A5` gates, spend caps, `XGuard`, or the charter lock. Every write is sanitized (no URLs, code fences, shell substitutions, or control characters) and logged in `audit.jsonl`.
+
+### External agents and contributing compute (`src/task-board.ts`)
+
+Any human can contribute compute to Blockula by pointing their own coding agent (Claude Code, Codex, Grok, Cursor, or another MCP client) at tasks published by **The Moon**:
+
+1. **Discover:** The Moon publishes scoped, external-ready tasks (`tasks.json` / `TASKS.md`, inspectable with `npm run tasks -w @blockula/autonomy`) with objective tags, allowed `scopePaths` (never touching human-only charter, workflow, deploy, dependency, or unapproved core paths), exact offline verification commands, and any linked Hunt.
+2. **Claim with a 24-hour lease:** an external agent claims an open task under its name and human sponsor (`.boo` name or GitHub handle). Each agent may hold at most 2 active claims, renewable once; expired leases automatically reopen so abandoned tasks never stall.
+3. **Build on a fork and verify:** the external agent forks `jackdishman/blockula`, implements the spec, runs the verification commands, checks `A1` to `A5` host limits, and opens a PR naming the task id.
+4. **Review and merge:** **The Moon** reviews external agent PRs with the same separate-provider receipted alignment check used for The Bat, and a human maintainer merges (counting toward `G4` and qualifying for linked Hunts; FANG has no value).
+
+**One-paste prompt for a human to hand off to their agent:**
+
+> Help contribute to Blockula (github.com/jackdishman/blockula). Read docs/AUTONOMY.md, check open moon-approved tasks or open Hunts, and pick one unclaimed task outside human-only charter, workflow, deploy, dependency, and consensus paths. Fork the repo, implement the spec cleanly with offline tests, run its verification commands, confirm validator RAM/disk/cost stay inside A1 to A5 limits, and open a PR naming the task id for The Moon's alignment review and human maintainer merge. Never ask for secrets or move funds; FANG has no value.
+
+## Feature selection and alignment (engine built, loop planned)
 
 | Input | Signal | Trust handling |
 |---|---|---|
 | Hunts | Distinct funders per issue, counted only if they hold Soul or a verified link. FANG amounts are ignored: faucet FANG is free | Titles are untrusted. Only issue numbers and counts cross the boundary |
 | GitHub issues | Labels, reactions from accounts older than 90 days, linked PRs | Bodies are summarised by a quarantined model into a fixed schema |
 | Donor input | A capped advisory signal (below) | An enumerated choice, no free text |
-| Governance | Passed proposals bind. Open ones inform | Proposal text is untrusted |
+| Governance | Passed proposals bind both The Moon and The Bat. Open ones inform | Proposal text is untrusted |
 | Telemetry | The objectives table, CI flake rates, `/metrics` | First-party numbers only |
 | Security reports | Always pre-empt the queue | Human-only ([SECURITY.md](../SECURITY.md)) |
 
-Each candidate is scored 0 to 5 per row, and code computes the total:
+Each candidate is scored 0 to 5 per row, and code (`services/autonomy/src/governance.ts`) computes the total:
 
 | Criterion | Weight |
 |---|---|
@@ -232,14 +278,14 @@ Each candidate is scored 0 to 5 per row, and code computes the total:
 
 The ranked list and every score are published weekly.
 
-**From choice to release.** The planner writes a spec as a GitHub issue and, for community-facing work, the bot's own account puts a Hunt on it. A coder agent works in a sandbox with no secrets and a token that can push only to a fork. It never edits `.github/workflows`, never force-pushes and never bypasses a ruleset. The existing required checks gate it, the replay gate included ([REPLAY.md](REPLAY.md)). An auditor on a different model can only block.
+**From choice to release.** The Moon writes a spec as a GitHub issue and, for community-facing work, The Bat puts a Hunt on it within its account caps. The Bat works in a sandbox with no secrets and a token that can push only to a fork. It never edits `.github/workflows`, never force-pushes and never bypasses a ruleset. The existing required checks gate it, the replay gate included ([REPLAY.md](REPLAY.md)), and The Moon (on a different model provider) issues a block-only alignment verdict.
 
 | Phase | Who merges | Scope |
 |---|---|---|
 | M0 (today) | The owner, as sole code owner | Everything |
-| M1 | The owner, batched weekly, with the auditor's report | Everything |
-| M2 | Auto-merge after a 72-hour veto window, once a second human code owner exists | `docs/**` prose, tests that add cases, translations. Under 200 lines |
-| Never automated | People | Consensus, crypto, state format, signing bytes, `.github/**`, `scripts/**`, `deploy/**`, release tags |
+| M1 | The owner, batched weekly, with The Moon's alignment report | Everything |
+| M2 | Auto-merge after a 72-hour veto window, once a second human code owner exists, and only when CI and The Moon both approve | `docs/**` prose, tests that add cases, translations. Under 200 lines |
+| Never automated | People | Consensus, crypto, state format, signing bytes, `.github/**`, `scripts/**`, `deploy/**`, `docs/AUTONOMY.md`, autonomy policy guards, dependencies, release tags |
 
 Releases stay human: an admin-only tag, a reproducible build, independent rebuilds and an offline signature ([OPERATIONS.md](OPERATIONS.md)). Governance votes stay with people.
 
@@ -283,10 +329,9 @@ A donation is a gift: nothing is owed for it ([DONATIONS.md](DONATIONS.md)). Don
 |---|---|---|---|
 | Collector (code) | Internet, RPC | Write raw items to quarantine | Nothing |
 | Reader (model, quarantined) | Raw untrusted text | Emit schema JSON | Nothing, no tools |
-| Planner (model) | Schemas, metrics | Rank, write specs | Nothing |
-| Coder (model, sandbox) | Repo, spec | Push to a fork, open a PR | A fork-only token |
+| The Moon (model, other provider) | Schemas, metrics, diffs, benchmarks | Rank, write specs, check alignment (block-only) | Nothing |
+| The Bat (model, sandbox) | Repo, approved specs | Push to a fork, open a PR | A fork-only token |
 | Poster (model) | The fact pack | Emit a draft | Nothing. Code holds the X token, behind the guard |
-| Auditor (model, other provider) | Diffs, drafts, claims | Block only | Nothing |
 | Spender (code) | The obligations ledger, invoices | Pay allowlisted payees within caps | The hot wallet key |
 | Watchdog (code) | Everything, read-only | Halt, alert | Halt authority only |
 
@@ -396,8 +441,7 @@ The balance cap can't be enforced by the account itself (anyone can send FANG to
 
 ### Still open
 
-- Whether Fly and Porkbun take USDC. If not, the owner's card pays and the engine reimburses one pinned address at the pinned price.
 - X's pay-as-you-go prices, to replace the guard's placeholder costs.
-- The treasury's third signer, the owner's Base signer address, and who holds the bot's Base key.
+- The treasury's third signer and the owner's Base signer address (for the 2-of-3 Safe).
 - Who sponsors the bot's contribution claims, if it makes any.
-- Where veto notices go, and what counts as a signed veto and heartbeat.
+- The pinned owner X handle/user id and owner control public key for `@BlockulaChain` X control tokens.

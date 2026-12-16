@@ -1,0 +1,11 @@
+[Unit]
+Description=Run Blockula Autonomy Phase 0 shadow every 6 hours
+
+[Timer]
+OnCalendar=00/6:05:00 UTC
+RandomizedDelaySec=120
+Persistent=true
+Unit=blockula-autonomy-shadow.service
+
+[Install]
+WantedBy=timers.target

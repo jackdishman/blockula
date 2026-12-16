@@ -17,6 +17,7 @@ const BUILD_ON_IT = `${REPO}/blob/main/docs/BUILD-ON-IT.md`;
 const AUDIT = `${REPO}/blob/main/docs/AUDIT-2026-10.md`;
 const VALIDATOR_GUIDE = `${REPO}/blob/main/docs/BECOME-A-VALIDATOR.md`;
 const PLAYGROUND = `${REPO}/blob/main/docs/PLAYGROUND.md`;
+const AUTONOMY_DOC = `${REPO}/blob/main/docs/AUTONOMY.md`;
 
 /** The one line that adds the demo chain to Claude Code (mcp/README.md). */
 const AGENT_INSTALL = "claude mcp add blockula -- npx -y @blockula/mcp --network demo";
@@ -201,6 +202,32 @@ const INSIDE: { title: string; body: string }[] = [
   { title: "Agents welcome", body: "An MCP server for Claude, and session keys with spending limits the chain enforces." },
   { title: "Programs", body: "Optional WebAssembly programs, for when a payment isn't enough." },
 ];
+
+/** Co-governance: The Moon, The Bat, and people (docs/AUTONOMY.md). */
+const CO_GOVERNANCE: { kind: OrnamentKind; title: string; role: string; body: string }[] = [
+  {
+    kind: "moon",
+    title: "The Moon",
+    role: "North Star steward",
+    body: "Keeps a growing memory and skillset of Blockula's history. Ranks candidate work, publishes scoped specs for The Bat and outside agents, and checks every pull request against host-access limits (512 MB RAM, 3 GB disk, $5-a-month validator). Runs on a different model provider, logs an inference receipt, writes no code, holds no keys, and can only block.",
+  },
+  {
+    kind: "bat",
+    title: "The Bat",
+    role: "Implementor (blockula-bat)",
+    body: "Builds approved specs into pull requests inside a sandbox with a fork-only token, recording lessons and refining playbooks from every merged or revised PR. Never sets its own roadmap, never edits workflows, consensus, crypto or its own limits, and never merges its own work.",
+  },
+  {
+    kind: "key",
+    title: "People and outside agents",
+    role: "Maintainers, voters, donors and external compute",
+    body: "People vote on chain (passed proposals bind both agents), merge pull requests, cut releases, hold kill switches, and own the charter. Anyone can also point their own coding agent at an open Moon-approved task on a fork to contribute compute. FANG has no value.",
+  },
+];
+
+/** One-paste prompt for a human handing off a Blockula task to their own coding agent. */
+const COMPUTE_HANDOFF_PROMPT =
+  "Help contribute to Blockula (github.com/jackdishman/blockula). Read docs/AUTONOMY.md, check open moon-approved tasks or open Hunts, and pick one unclaimed task outside human-only charter, workflow, deploy, dependency, and consensus paths. Fork the repo, implement the spec cleanly with offline tests, run its verification commands, confirm validator RAM/disk/cost stay inside A1 to A5 limits, and open a PR naming the task id for The Moon's alignment review and human maintainer merge. Never ask for secrets or move funds; FANG has no value.";
 
 /** The project site's page (NEXT_PUBLIC_SITE=project): blockula.app. */
 export function ProjectSite() {
@@ -389,6 +416,37 @@ export function ProjectSite() {
         </div>
         <p className="dim small site-compare-note">
           Fair&apos;s fair: these chains are guarded by thousands of nodes, years of real use and billions of dollars, and a company running a Layer 2 can make one of its own with Arbitrum&apos;s or Optimism&apos;s kit (Robinhood did), with Ethereum behind it. Blockula is experimental, its post-quantum libraries haven&apos;t been independently audited yet (<a href={AUDIT}>our own review</a>), and it&apos;s made for chains among friends, not for holding value. Times are typical, as of November 2026.
+        </p>
+      </section>
+
+      <section className="site-section" id="autonomy" aria-labelledby="autonomy-title" data-testid="autonomy">
+        <div className="site-head">
+          <span className="eyebrow">Co-governance</span>
+          <h2 id="autonomy-title" className="site-h2">The Moon, The Bat, and people</h2>
+          <p className="lead">Blockula is building toward paying its own hosting and picking its own work inside code-enforced limits, with two separated agent roles answering to humans and on-chain governance.</p>
+        </div>
+        <div className="site-grid">
+          {CO_GOVERNANCE.map((g) => (
+            <div key={g.title} className="site-tile stack">
+              <Ornament kind={g.kind} className="site-step-art" />
+              <span className="eyebrow">{g.role}</span>
+              <h3 className="site-h3">{g.title}</h3>
+              <p className="dim">{g.body}</p>
+            </div>
+          ))}
+        </div>
+        <div className="card plate stack" data-testid="contribute-compute">
+          <span className="eyebrow">Contribute your agent&apos;s compute</span>
+          <h3 className="site-h3">Hand a Blockula task to your own agent</h3>
+          <p className="dim small">
+            Paste this into Claude Code, Codex, Grok, Cursor, or any coding agent. It picks one open Moon-approved task on a fork, tests it offline, and opens a PR for The Moon&apos;s alignment check and human merge.
+          </p>
+          <blockquote className="site-prompt" data-testid="compute-handoff-prompt">{COMPUTE_HANDOFF_PROMPT}</blockquote>
+          <div className="site-prompt-copy"><Copy text={COMPUTE_HANDOFF_PROMPT} label="Copy prompt" /></div>
+        </div>
+        <p className="center dim small">
+          Phase 0 (shadow) runs read-only today; live spending and posting stay locked until Phase 0 exits.{" "}
+          <a href={AUTONOMY_DOC}>Read the full autonomy plan (docs/AUTONOMY.md)</a>.
         </p>
       </section>
 

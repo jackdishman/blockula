@@ -7,7 +7,7 @@ import { cssVars } from "@/lib/cssvars";
 import { useCallback, useEffect, useState } from "react";
 import { RequireWallet } from "@/components/Gate";
 import { ReviewStep } from "@/components/money/ReviewStep";
-import { ErrorNote, ExplorerLink, Spinner, Tip } from "@/components/ui";
+import { Copy, ErrorNote, ExplorerLink, Spinner, Tip } from "@/components/ui";
 import { RPC } from "@/lib/config";
 import { friendly } from "@/lib/errors";
 import { aboutWhen, blocksToHuman, displayFang, shortAddr } from "@/lib/format";
@@ -16,6 +16,11 @@ import { voteTerms } from "@/lib/money-copy";
 import type { AccountView, TxView } from "@/lib/types";
 import { useUnlocked } from "@/lib/wallet";
 import { Unit } from "@/components/Unit";
+import { REPO } from "@/components/Landing";
+
+const AUTONOMY_DOC = `${REPO}/blob/main/docs/AUTONOMY.md`;
+const COMPUTE_HANDOFF_PROMPT =
+  "Help contribute to Blockula (github.com/jackdishman/blockula). Read docs/AUTONOMY.md, check open moon-approved tasks or open Hunts, and pick one unclaimed task outside human-only charter, workflow, deploy, dependency, and consensus paths. Fork the repo, implement the spec cleanly with offline tests, run its verification commands, confirm validator RAM/disk/cost stay inside A1 to A5 limits, and open a PR naming the task id for The Moon's alignment review and human maintainer merge. Never ask for secrets or move funds; FANG has no value.";
 
 export default function GovernancePage() {
   return (
@@ -107,6 +112,7 @@ function Governance() {
         <section className="card learn">
           <p>On-chain governance isn&apos;t active on this network yet. Once it is, proposals to change the chain&apos;s parameters, spend from the treasury or upgrade the protocol appear here, and you can vote on them.</p>
         </section>
+        <CoGovernanceCard />
       </main>
     );
 
@@ -172,8 +178,34 @@ function Governance() {
         </p>
         <button className="btn" disabled={!canRelease} onClick={() => run(() => wallet.unlock())}>Release expired locks</button>
       </section>
+      <CoGovernanceCard />
       <Tip>Until the bootstrap period ends, a proposal can also pass if two-thirds of the active validators approve it, as long as token-weighted nays don&apos;t outweigh the ayes.</Tip>
     </main>
+  );
+}
+
+function CoGovernanceCard() {
+  return (
+    <section className="card stack" data-testid="co-governance">
+      <span className="eyebrow">Humans and agents together</span>
+      <h2>The Moon, The Bat, and on-chain votes</h2>
+      <p className="dim small">
+        Blockula&apos;s autonomous loop splits direction from execution across two agents that answer to people:
+      </p>
+      <ul className="dim small">
+        <li><b>The Moon (North Star steward):</b> maintains a growing memory and skillset of Blockula, scores candidate work, publishes open tasks for The Bat and outside agents, and checks every PR against host-access limits (512 MB RAM, 3 GB disk, $5-a-month validator). Runs on a separate model provider, logs an inference receipt, writes no code, and can only block.</li>
+        <li><b>The Bat (<code>blockula-bat</code>, implementor):</b> builds approved specs in a sandbox with a fork-only token and records lessons from every PR. Never picks its own roadmap and never merges its own work.</li>
+        <li><b>People and outside agents:</b> people hold all on-chain votes, merge keys, release keys, kill switches, and the charter itself. Passed on-chain proposals bind both agents. Anyone can also hand an open task to their own coding agent to contribute compute.</li>
+      </ul>
+      <div className="stack">
+        <span className="eyebrow">Hand off to your own agent</span>
+        <p className="dim small mono">{COMPUTE_HANDOFF_PROMPT}</p>
+        <div><Copy text={COMPUTE_HANDOFF_PROMPT} label="Copy compute prompt" /></div>
+      </div>
+      <p className="dim small">
+        <a href={AUTONOMY_DOC} target="_blank" rel="noreferrer nofollow">Full plan and guardrails (docs/AUTONOMY.md) ↗</a>
+      </p>
+    </section>
   );
 }
 

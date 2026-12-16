@@ -50,6 +50,7 @@ export function SiteFooter() {
         <a href={X_URL} rel="me" data-testid="x-account">@{X_ACCOUNT} on X</a>
         <a href="/x" data-testid="site-x-link">Link X</a>
         <a href={DOCS}>Docs</a>
+        <a href="/#autonomy">Co-governance</a>
         <a href={CHAIN_GUIDE}>Guide</a>
         <a href={`${REPO}/blob/main/CONTRIBUTING.md`}>Contributing</a>
         <a href="/terms">Terms</a>
