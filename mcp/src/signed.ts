@@ -24,6 +24,12 @@ export interface SignedTx {
   /** The chain it was signed for (the tx's chain_id and genesis_hash). Records written before these were kept have neither. */
   chain_id?: string;
   genesis_hash?: string;
+  /**
+   * For a deploy step (index.ts `upload_program_code`, `create_program`): what signing it again would repeat, `upload <wasm_hash>
+   * <interface_hash>` or `create <deploy_digest>`, so the step is refused while this tx may still run, across restarts. Optional:
+   * readers from before it ignore it, and keep it when they rewrite the file. Removed once the node refused the tx.
+   */
+  deploy?: string;
 }
 
 /** How many signed txs are kept (oldest dropped first). */
@@ -37,6 +43,8 @@ const ACCOUNT = /^[a-z0-9]{1,128}$/;
 // chain id with a '.' or '_' kept no record at all, and tx_status lost what it knew of its txs.
 const CHAIN_ID = /^[A-Za-z0-9._-]{1,64}$/;
 const GENESIS = /^[0-9a-f]{64}$/;
+/** A deploy step's tag. */
+const DEPLOY = /^(upload [0-9a-f]{64} [0-9a-f]{64}|create [0-9a-f]{64})$/;
 const optional = (v: unknown, re: RegExp) => v === undefined || (typeof v === "string" && re.test(v));
 
 /** Whether a record was signed for this chain: a record that doesn't name its chain never is. */
@@ -51,14 +59,14 @@ export class SignedTxs {
     try {
       const f = JSON.parse(readFileSync(this.file, "utf8")) as { txs?: unknown };
       if (!Array.isArray(f.txs)) return [];
-      return f.txs.filter((e): e is [string, SignedTx] => Array.isArray(e) && typeof e[0] === "string" && ID.test(e[0]) && typeof e[1] === "object" && e[1] !== null && Number.isSafeInteger(e[1].valid_until) && Number.isSafeInteger(e[1].nonce) && typeof e[1].account === "string" && ACCOUNT.test(e[1].account) && optional(e[1].chain_id, CHAIN_ID) && optional(e[1].genesis_hash, GENESIS));
+      return f.txs.filter((e): e is [string, SignedTx] => Array.isArray(e) && typeof e[0] === "string" && ID.test(e[0]) && typeof e[1] === "object" && e[1] !== null && Number.isSafeInteger(e[1].valid_until) && Number.isSafeInteger(e[1].nonce) && typeof e[1].account === "string" && ACCOUNT.test(e[1].account) && optional(e[1].chain_id, CHAIN_ID) && optional(e[1].genesis_hash, GENESIS) && optional(e[1].deploy, DEPLOY));
     } catch {
       return [];
     }
   }
 
   private static copy(t: SignedTx): SignedTx {
-    return { valid_until: t.valid_until, account: t.account, nonce: t.nonce, ...(t.chain_id !== undefined ? { chain_id: t.chain_id } : {}), ...(t.genesis_hash !== undefined ? { genesis_hash: t.genesis_hash } : {}) };
+    return { valid_until: t.valid_until, account: t.account, nonce: t.nonce, ...(t.chain_id !== undefined ? { chain_id: t.chain_id } : {}), ...(t.genesis_hash !== undefined ? { genesis_hash: t.genesis_hash } : {}), ...(t.deploy !== undefined ? { deploy: t.deploy } : {}) };
   }
 
   /** The record of a tx this MCP signed, if it's still kept. */
@@ -72,12 +80,31 @@ export class SignedTxs {
     return this.read().filter(([k, t]) => k !== except && t.account === mine.account && t.nonce === mine.nonce && onChain(t, { chainId: mine.chain_id, genesisHash: mine.genesis_hash })).map(([k]) => k);
   }
 
+  /** The deploy steps this MCP signed with this tag, from this account on this chain, newest first. */
+  deploys(deploy: string, account: string, chain: { chainId?: string; genesisHash?: string }): [string, SignedTx][] {
+    return this.read().filter(([, t]) => t.deploy === deploy && t.account === account && onChain(t, chain)).map(([k, t]): [string, SignedTx] => [k, SignedTxs.copy(t)]).reverse();
+  }
+
+  /** Forgets that a tx was a deploy step (the node refused it: the next tx this MCP signs takes its nonce, so at most one of the two runs). */
+  clearDeploy(id: string) {
+    const txs = this.read();
+    const hit = txs.find(([k]) => k === id);
+    if (!hit || hit[1].deploy === undefined) return;
+    delete hit[1].deploy;
+    this.write(txs);
+  }
+
   /** Records a tx about to be submitted. Written whole (temp file, then rename). */
   add(id: string, tx: SignedTx) {
     if (!ID.test(id)) throw new Error("a tx id is 64 lowercase hex characters");
     if (!optional(tx.chain_id, CHAIN_ID) || !optional(tx.genesis_hash, GENESIS)) throw new Error("a chain id and genesis hash as the node reports them");
+    if (!optional(tx.deploy, DEPLOY)) throw new Error("a deploy tag is `upload <wasm_hash> <interface_hash>` or `create <deploy_digest>`");
     const txs = this.read().filter(([k]) => k !== id);
     txs.push([id, SignedTxs.copy(tx)]);
+    this.write(txs);
+  }
+
+  private write(txs: [string, SignedTx][]) {
     mkdirSync(dirname(this.file), { recursive: true });
     const tmp = `${this.file}.${process.pid}.tmp`;
     writeFileSync(tmp, JSON.stringify({ txs: txs.slice(-this.max) }), { mode: 0o600 });
