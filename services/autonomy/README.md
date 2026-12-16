@@ -23,6 +23,9 @@ It writes `autonomy-out/report.md` (for the owner) and `autonomy-out/report.json
 | `npm run shadow -w @blockula/autonomy -- [--out DIR] [--state DIR] [--config FILE]` | One shadow run |
 | `npm run mark-posted -w @blockula/autonomy -- <draft id>` | Records that the owner posted a passing draft by hand: its closer joins the history later drafts must differ from |
 | `npm run verify-log -w @blockula/autonomy` | Checks the audit log's hash chain |
+| `npm run rollout -w @blockula/autonomy` | Prints current Phase and Posting exit criteria progress |
+| `npm run multisig-check -w @blockula/autonomy` | Checks Base Safe and Blockula 2-of-3 readiness |
+| `npm run x-token -w @blockula/autonomy -- <heartbeat\|halt\|veto> --key PEM --pub PUB` | Signs a compact `bkctl1` X control token offline |
 | `npm run bot-account -w @blockula/autonomy` | A dry run of making the bot's Hunt account key. `-- --write` makes it |
 | `npm test -w @blockula/autonomy` | Typecheck and every test. No network |
 
@@ -48,7 +51,21 @@ The shadow run exits non-zero only on an internal error (a broken state file, a 
 | `config/bot-account.json` | The proposed caps for the bot's Hunt account |
 | `config/multisig.json` | The planned 2-of-3: threshold 2, signer 1 the owner (with the Blockula account and owner key id that identify them), signer 2 the bot (`blockula-bat`, no key yet), signer 3 to be chosen. A record only: `"created_onchain": false`, and only a test reads it. See [docs/AUTONOMY.md](../../docs/AUTONOMY.md#a-2-of-3-treasury) |
 
-The second node is `http://blockula-demo-v2.fly.dev:7070`, the address [deploy/README.md](../../deploy/README.md) gives for the chain's second validator. If it doesn't answer, every draft with a chain claim fails: that is the intended result, not an error. Put another independent node in `nodes` to change it.
+The second node is `https://4fndm23.agentgates.xyz` (`wicked.boo`, Agentgates VM A). If it doesn't answer, every draft with a chain claim fails: that is the intended result, not an error. Put another independent node in `nodes` to change it.
+
+## Phase 0 deployment (VM B)
+
+A systemd timer and Docker image for running Phase 0 shadow on Agentgates VM B live in [deploy/autonomy/README.md](../../deploy/autonomy/README.md).
+
+## Phase 1 to 3 execution, control and co-governance modules (locked at phase 0)
+
+All execution, posting, spending, Hunt, and co-governance modules are built and tested offline while live execution remains locked at phase 0 (`CODE_PHASE_CEILING = 0`, `CODE_SPEND_PHASE_CEILING = 0`, `CODE_HUNT_PHASE_CEILING = 0`):
+
+- **Control plane and X control channel** (`src/control.ts`, `src/x-control.ts`): owner-signed envelopes (Ed25519 + pluggable verifier), fail-closed `halt` kill switch, 30-day dead-man heartbeat (caps `GREEN`/`YELLOW` to `RED`), 48h/7d config timelocks, persistent `VetoQueue`, outbound X notices (`@BlockulaChain`), and cryptographically signed inbound X control tokens (`bkctl1.…`) read strictly by code from the pinned owner X handle.
+- **Posting pipeline and OpenRouter client** (`src/poster.ts`, `src/drafter.ts`, `src/openrouter.ts`, `src/receipt.ts`): P0 to P3 posting coordinator behind `XGuard` (30-minute release cooldown, 24-hour deletion pause, automatic rollback to P1 on rule breach), capped OpenRouter client gated by `A(t)`, and v1 inference receipts logged into `audit.jsonl`.
+- **Direct-USDC Base spender, watchdog and rollout tracker** (`src/spender.ts`, `src/base-tx.ts`, `src/watchdog.ts`, `src/rollout.ts`): direct-USDC-only payee allowlist, per-payment / daily / monthly / hot-wallet (`1.25 * H`) caps, VM B hot-wallet isolation from cold treasury and Safe Signer 2, ERC-20 transfer encoder + 48h veto-gated executor, zero-model ZERO-mode watchdog, and P0-P3 / Phase 0-3 exit-criteria tracker.
+- **Co-governance: The Moon, The Bat and people** (`src/governance.ts`, `src/quarantine.ts`, `src/donor-prefs.ts`, `src/github.ts`, `src/weekly.ts`): tool-less quarantined Reader for untrusted issues/Hunts/proposals, fixed-format `pref:v1:<id>` donor memo parser (7-day cooldown, 90-day expiry, 5% score cap), weighted rubric with `A1` to `A5` hard rejects and passed on-chain proposal pinning, no-self-modification charter lock, separate-provider receipted Moon alignment review, fork-only GitHub client, and weekly report generator.
+- **Bot Hunt account and 2-of-3 multisig helper** (`src/hunt-guard.ts`, `src/hunts.ts`, `src/multisig-plan.ts`): Hunt cap enforcement (`config/bot-account.json`) with human-maintainer merge check, gated Hunt executor, and Base Safe + Blockula 2-of-3 readiness checker.
 
 ## The X API guard
 

@@ -16,6 +16,9 @@ import { voteTerms } from "@/lib/money-copy";
 import type { AccountView, TxView } from "@/lib/types";
 import { useUnlocked } from "@/lib/wallet";
 import { Unit } from "@/components/Unit";
+import { REPO } from "@/components/Landing";
+
+const AUTONOMY_DOC = `${REPO}/blob/main/docs/AUTONOMY.md`;
 
 export default function GovernancePage() {
   return (
@@ -107,6 +110,7 @@ function Governance() {
         <section className="card learn">
           <p>On-chain governance isn&apos;t active on this network yet. Once it is, proposals to change the chain&apos;s parameters, spend from the treasury or upgrade the protocol appear here, and you can vote on them.</p>
         </section>
+        <CoGovernanceCard />
       </main>
     );
 
@@ -172,8 +176,29 @@ function Governance() {
         </p>
         <button className="btn" disabled={!canRelease} onClick={() => run(() => wallet.unlock())}>Release expired locks</button>
       </section>
+      <CoGovernanceCard />
       <Tip>Until the bootstrap period ends, a proposal can also pass if two-thirds of the active validators approve it, as long as token-weighted nays don&apos;t outweigh the ayes.</Tip>
     </main>
+  );
+}
+
+function CoGovernanceCard() {
+  return (
+    <section className="card stack" data-testid="co-governance">
+      <span className="eyebrow">Humans and agents together</span>
+      <h2>The Moon, The Bat, and on-chain votes</h2>
+      <p className="dim small">
+        Blockula&apos;s autonomous loop splits direction from execution across two agents that answer to people:
+      </p>
+      <ul className="dim small">
+        <li><b>The Moon (North Star agent):</b> scores candidate work against Blockula&apos;s goals, writes specs, and checks every pull request from The Bat against host-access limits (512 MB RAM, 3 GB disk, $5-a-month validator). Runs on a separate model provider, logs an inference receipt, writes no code, and can only block.</li>
+        <li><b>The Bat (<code>blockula-bat</code>, implementor):</b> implements approved specs in a sandbox with a fork-only token. Never picks its own roadmap and never merges its own work.</li>
+        <li><b>People:</b> hold all on-chain votes, merge keys, release keys, kill switches, and the charter itself. Passed on-chain proposals bind both agents; neither agent votes on chain or can edit its own goals or limits.</li>
+      </ul>
+      <p className="dim small">
+        <a href={AUTONOMY_DOC} target="_blank" rel="noreferrer nofollow">Full plan and guardrails (docs/AUTONOMY.md) ↗</a>
+      </p>
+    </section>
   );
 }
 

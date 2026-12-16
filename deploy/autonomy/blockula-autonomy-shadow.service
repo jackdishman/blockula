@@ -1,0 +1,31 @@
+[Unit]
+Description=Blockula Autonomy Phase 0 shadow run
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=autonomy
+Group=autonomy
+WorkingDirectory=/opt/blockula
+Environment=NODE_ENV=production
+Environment=AUTONOMY_OUT=/var/lib/blockula-autonomy/out
+Environment=AUTONOMY_STATE=/var/lib/blockula-autonomy/state
+Environment=AUTONOMY_CONFIG=/opt/blockula/services/autonomy/config/autonomy.json
+ExecStart=/opt/blockula/deploy/autonomy/run-shadow.sh
+
+# Hardening: Phase 0 needs only outbound HTTPS reads and writes under /var/lib/blockula-autonomy.
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+ReadWritePaths=/var/lib/blockula-autonomy
+UMask=0077
+TimeoutStartSec=120
