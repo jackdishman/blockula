@@ -82,6 +82,18 @@ export {
 export { balanceExcessFang, checkAwardHunt, checkCreateHunt, type HuntDecision, type HuntRefusalReason } from "./hunt-guard.js";
 export { CODE_HUNT_PHASE_CEILING, HuntExecutor, type HuntChainClient, type HuntExecOutcome } from "./hunts.js";
 export { closerSimilarity, lint, weightedLength, type RuleId, type Violation } from "./linter.js";
+export {
+  AGENT_PERSONAS,
+  AgentMemoryStore,
+  initialAgentMemory,
+  starterSkills,
+  type AgentIdentity,
+  type AgentMemoryState,
+  type AgentPersona,
+  type AgentSkill,
+  type JournalEntry,
+  type LearnedLesson,
+} from "./memory.js";
 export { formatUsd, parseUsd } from "./money.js";
 export {
   TREASURY_MIGRATION_FILES,
@@ -142,6 +154,19 @@ export {
   type SpenderConfig,
 } from "./spender.js";
 export { renderWatchdogStatus, runWatchdog, type WatchdogReport } from "./watchdog.js";
+export {
+  EXTERNAL_AGENT_HANDOFF_PROMPT,
+  MAX_ACTIVE_CLAIMS_PER_AGENT,
+  MAX_LEASE_RENEWALS,
+  TASK_LEASE_MS,
+  TaskBoard,
+  renderTaskBoardMarkdown,
+  renderTaskHandoffPrompt,
+  type TaskClaim,
+  type TaskDifficulty,
+  type TaskSpec,
+  type TaskStatus,
+} from "./task-board.js";
 export { renderWeeklyReport, runWeeklyCycle, type WeeklyReport } from "./weekly.js";
 export {
   X_CONTROL_PREFIX,

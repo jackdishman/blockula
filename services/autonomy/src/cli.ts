@@ -7,6 +7,8 @@
  *   verify-log [--out DIR] [--state DIR]                   check the audit log's hash chain
  *   rollout [--out DIR] [--state DIR] [--mode MODE]        show Phase and Posting exit criteria progress
  *   multisig-check [--hot-wallet 0x…]                      check 2-of-3 Base Safe and Blockula readiness
+ *   memory <moon|bat> [--out DIR] [--state DIR]            show The Moon's or The Bat's skills and lessons
+ *   tasks [--out DIR] [--state DIR]                        print open tasks and the external-agent handoff prompt
  *   x-token <heartbeat|halt|veto> --key FILE --pub FILE    sign a compact bkctl1 X control token offline
  *
  * It exits non-zero only on an internal error. An endpoint that doesn't answer, a balance that
@@ -20,9 +22,11 @@ import { httpRpc, type BaseRpc } from "./base.js";
 import { loadObligations, type Mode } from "./budget.js";
 import { httpNode } from "./facts.js";
 import { readJson } from "./files.js";
+import { AgentMemoryStore } from "./memory.js";
 import { checkMultisigReadiness, loadMultisigPlan } from "./multisig-plan.js";
 import { checkPhaseExit, checkPostingExit, loadRolloutState } from "./rollout.js";
 import { markPosted, parseAutonomyConfig, runShadow, statePaths } from "./shadow.js";
+import { TaskBoard, renderTaskBoardMarkdown } from "./task-board.js";
 import { makeXControlToken } from "./x-control.js";
 
 const PACKAGE = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -106,6 +110,18 @@ async function main(): Promise<void> {
     console.log(`Treasury migration files (${res.migrationFiles.length}): ${res.migrationFiles.join(", ")}`);
     return;
   }
+  if (command === "memory") {
+    const who = rest[0];
+    if (who !== "moon" && who !== "bat") throw new Error("usage: memory <moon|bat> [--state DIR]");
+    const store = new AgentMemoryStore(join(stateDir, `${who}-memory.json`), who);
+    console.log(store.buildPromptContext());
+    return;
+  }
+  if (command === "tasks") {
+    const board = new TaskBoard(join(stateDir, "tasks.json"));
+    console.log(renderTaskBoardMarkdown(board.list(), Date.now()));
+    return;
+  }
   if (command === "x-token") {
     const kind = rest[0];
     if (kind !== "heartbeat" && kind !== "halt" && kind !== "veto") {
@@ -124,7 +140,7 @@ async function main(): Promise<void> {
     console.log(token);
     return;
   }
-  throw new Error("usage: shadow | mark-posted <draft id> | verify-log | rollout | multisig-check | x-token   [--out DIR] [--state DIR] [--config FILE]");
+  throw new Error("usage: shadow | mark-posted <draft id> | verify-log | rollout | multisig-check | memory <moon|bat> | tasks | x-token   [--out DIR] [--state DIR] [--config FILE]");
 }
 
 main().catch((e: unknown) => {

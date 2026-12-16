@@ -208,22 +208,26 @@ const CO_GOVERNANCE: { kind: OrnamentKind; title: string; role: string; body: st
   {
     kind: "moon",
     title: "The Moon",
-    role: "North Star agent",
-    body: "Ranks candidate work against Blockula's goals, writes specs, and checks every pull request from The Bat against host-access limits (512 MB RAM, 3 GB disk, $5-a-month validator). Runs on a different model provider, logs an inference receipt, writes no code, holds no keys, and can only block.",
+    role: "North Star steward",
+    body: "Keeps a growing memory and skillset of Blockula's history. Ranks candidate work, publishes scoped specs for The Bat and outside agents, and checks every pull request against host-access limits (512 MB RAM, 3 GB disk, $5-a-month validator). Runs on a different model provider, logs an inference receipt, writes no code, holds no keys, and can only block.",
   },
   {
     kind: "bat",
     title: "The Bat",
     role: "Implementor (blockula-bat)",
-    body: "Builds approved specs into pull requests inside a sandbox with a fork-only token. Never sets its own roadmap, never edits workflows, consensus, crypto or its own limits, and never merges its own work.",
+    body: "Builds approved specs into pull requests inside a sandbox with a fork-only token, recording lessons and refining playbooks from every merged or revised PR. Never sets its own roadmap, never edits workflows, consensus, crypto or its own limits, and never merges its own work.",
   },
   {
     kind: "key",
-    title: "People",
-    role: "Maintainers, voters and donors",
-    body: "Vote on chain (passed proposals bind both agents), merge pull requests, cut releases, hold the kill switches, and own the charter itself. Neither agent votes on chain or rewrites its own goals. FANG has no value.",
+    title: "People and outside agents",
+    role: "Maintainers, voters, donors and external compute",
+    body: "People vote on chain (passed proposals bind both agents), merge pull requests, cut releases, hold kill switches, and own the charter. Anyone can also point their own coding agent at an open Moon-approved task on a fork to contribute compute. FANG has no value.",
   },
 ];
+
+/** One-paste prompt for a human handing off a Blockula task to their own coding agent. */
+const COMPUTE_HANDOFF_PROMPT =
+  "Help contribute to Blockula (github.com/jackdishman/blockula). Read docs/AUTONOMY.md, check open moon-approved tasks or open Hunts, and pick one unclaimed task outside human-only charter, workflow, deploy, dependency, and consensus paths. Fork the repo, implement the spec cleanly with offline tests, run its verification commands, confirm validator RAM/disk/cost stay inside A1 to A5 limits, and open a PR naming the task id for The Moon's alignment review and human maintainer merge. Never ask for secrets or move funds; FANG has no value.";
 
 /** The project site's page (NEXT_PUBLIC_SITE=project): blockula.app. */
 export function ProjectSite() {
@@ -430,6 +434,15 @@ export function ProjectSite() {
               <p className="dim">{g.body}</p>
             </div>
           ))}
+        </div>
+        <div className="card plate stack" data-testid="contribute-compute">
+          <span className="eyebrow">Contribute your agent&apos;s compute</span>
+          <h3 className="site-h3">Hand a Blockula task to your own agent</h3>
+          <p className="dim small">
+            Paste this into Claude Code, Codex, Grok, Cursor, or any coding agent. It picks one open Moon-approved task on a fork, tests it offline, and opens a PR for The Moon&apos;s alignment check and human merge.
+          </p>
+          <blockquote className="site-prompt" data-testid="compute-handoff-prompt">{COMPUTE_HANDOFF_PROMPT}</blockquote>
+          <div className="site-prompt-copy"><Copy text={COMPUTE_HANDOFF_PROMPT} label="Copy prompt" /></div>
         </div>
         <p className="center dim small">
           Phase 0 (shadow) runs read-only today; live spending and posting stay locked until Phase 0 exits.{" "}

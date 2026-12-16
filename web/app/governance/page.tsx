@@ -7,7 +7,7 @@ import { cssVars } from "@/lib/cssvars";
 import { useCallback, useEffect, useState } from "react";
 import { RequireWallet } from "@/components/Gate";
 import { ReviewStep } from "@/components/money/ReviewStep";
-import { ErrorNote, ExplorerLink, Spinner, Tip } from "@/components/ui";
+import { Copy, ErrorNote, ExplorerLink, Spinner, Tip } from "@/components/ui";
 import { RPC } from "@/lib/config";
 import { friendly } from "@/lib/errors";
 import { aboutWhen, blocksToHuman, displayFang, shortAddr } from "@/lib/format";
@@ -19,6 +19,8 @@ import { Unit } from "@/components/Unit";
 import { REPO } from "@/components/Landing";
 
 const AUTONOMY_DOC = `${REPO}/blob/main/docs/AUTONOMY.md`;
+const COMPUTE_HANDOFF_PROMPT =
+  "Help contribute to Blockula (github.com/jackdishman/blockula). Read docs/AUTONOMY.md, check open moon-approved tasks or open Hunts, and pick one unclaimed task outside human-only charter, workflow, deploy, dependency, and consensus paths. Fork the repo, implement the spec cleanly with offline tests, run its verification commands, confirm validator RAM/disk/cost stay inside A1 to A5 limits, and open a PR naming the task id for The Moon's alignment review and human maintainer merge. Never ask for secrets or move funds; FANG has no value.";
 
 export default function GovernancePage() {
   return (
@@ -191,10 +193,15 @@ function CoGovernanceCard() {
         Blockula&apos;s autonomous loop splits direction from execution across two agents that answer to people:
       </p>
       <ul className="dim small">
-        <li><b>The Moon (North Star agent):</b> scores candidate work against Blockula&apos;s goals, writes specs, and checks every pull request from The Bat against host-access limits (512 MB RAM, 3 GB disk, $5-a-month validator). Runs on a separate model provider, logs an inference receipt, writes no code, and can only block.</li>
-        <li><b>The Bat (<code>blockula-bat</code>, implementor):</b> implements approved specs in a sandbox with a fork-only token. Never picks its own roadmap and never merges its own work.</li>
-        <li><b>People:</b> hold all on-chain votes, merge keys, release keys, kill switches, and the charter itself. Passed on-chain proposals bind both agents; neither agent votes on chain or can edit its own goals or limits.</li>
+        <li><b>The Moon (North Star steward):</b> maintains a growing memory and skillset of Blockula, scores candidate work, publishes open tasks for The Bat and outside agents, and checks every PR against host-access limits (512 MB RAM, 3 GB disk, $5-a-month validator). Runs on a separate model provider, logs an inference receipt, writes no code, and can only block.</li>
+        <li><b>The Bat (<code>blockula-bat</code>, implementor):</b> builds approved specs in a sandbox with a fork-only token and records lessons from every PR. Never picks its own roadmap and never merges its own work.</li>
+        <li><b>People and outside agents:</b> people hold all on-chain votes, merge keys, release keys, kill switches, and the charter itself. Passed on-chain proposals bind both agents. Anyone can also hand an open task to their own coding agent to contribute compute.</li>
       </ul>
+      <div className="stack">
+        <span className="eyebrow">Hand off to your own agent</span>
+        <p className="dim small mono">{COMPUTE_HANDOFF_PROMPT}</p>
+        <div><Copy text={COMPUTE_HANDOFF_PROMPT} label="Copy compute prompt" /></div>
+      </div>
       <p className="dim small">
         <a href={AUTONOMY_DOC} target="_blank" rel="noreferrer nofollow">Full plan and guardrails (docs/AUTONOMY.md) ↗</a>
       </p>

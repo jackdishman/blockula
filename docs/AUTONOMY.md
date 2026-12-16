@@ -72,7 +72,7 @@ It exits non-zero only on an internal error. An endpoint that doesn't answer, a 
 | Copy linter and two-node fact check | `src/linter.ts`, `src/factcheck.ts` |
 | X API guard, X control channel and posting coordinator | `src/xguard.ts`, `src/x-control.ts`, `src/poster.ts`, `config/x-guard.json` |
 | Control plane, watchdog and rollout exit tracker | `src/control.ts`, `src/watchdog.ts`, `src/rollout.ts` |
-| Co-governance (The Moon / The Bat), quarantine, donor prefs, GitHub client and weekly report | `src/governance.ts`, `src/quarantine.ts`, `src/donor-prefs.ts`, `src/github.ts`, `src/weekly.ts` |
+| Co-governance (The Moon / The Bat), memory/skills, task board, quarantine, donor prefs, GitHub client and weekly report | `src/governance.ts`, `src/memory.ts`, `src/task-board.ts`, `src/quarantine.ts`, `src/donor-prefs.ts`, `src/github.ts`, `src/weekly.ts` |
 | 2-of-3 multisig readiness helper | `src/multisig-plan.ts`, `config/multisig.json` |
 | Audit log | `src/audit.ts` |
 | Bot account script, Hunt cap guard and executor | `src/bot-account.ts`, `src/hunt-guard.ts`, `src/hunts.ts`, `config/bot-account.json` |
@@ -231,6 +231,28 @@ Blockula governs itself through two separated agent roles alongside human mainta
 2. **The Bat builds, never sets its own roadmap or merges.** The Bat implements only approved specs in a sandbox. It never edits `.github/workflows`, never force-pushes, and never bypasses required checks or the replay gate ([REPLAY.md](REPLAY.md)).
 3. **The Moon checks The Bat on a different model provider.** Before a pull request is eligible for merge, The Moon reviews the diff and benchmark results against the spec, the North Star and every `A1` to `A5` host-access gate, logging a v1 inference receipt ([INFERENCE-RECEIPTS.md](INFERENCE-RECEIPTS.md)) into `audit.jsonl`. A breach of any `A1` to `A5` gate or a same-provider review fails closed.
 4. **People stay sovereign and own the charter.** Neither The Moon nor The Bat can edit `docs/AUTONOMY.md`, the scoring rubric, `A1` to `A5` gates, `services/autonomy/src/{control,spender,xguard,governance,hunt-guard}.ts`, dependency manifests, workflows, deploy scripts, consensus, crypto or state format without human review and merge. Neither agent votes on chain.
+
+### Memory, skillsets, and persona (`src/memory.ts`)
+
+Both **The Moon** and **The Bat** maintain persistent, auditable context in `moon-memory.json` and `bat-memory.json` (inspectable with `npm run memory -w @blockula/autonomy -- moon|bat`) so they evolve with experience rather than starting blank on every run:
+
+- **Persona and logbook:** each agent carries its own steward or builder voice and records concise, plain-English journal entries after runs and reviews.
+- **Learned lessons:** structured takeaways tied to a provenance ref (a PR, alignment review, benchmark, or postmortem) and objective tags.
+- **Growing skillset:** named, versioned playbooks (e.g. `host-access-audit`, `spec-scoping`, `fork-pr-workflow`, `two-node-verification`) tracking steps, verification commands, and success/failure counts across real runs.
+- **Advisory only (hard security boundary):** memory never grants authority and can never relax `A1` to `A5` gates, spend caps, `XGuard`, or the charter lock. Every write is sanitized (no URLs, code fences, shell substitutions, or control characters) and logged in `audit.jsonl`.
+
+### External agents and contributing compute (`src/task-board.ts`)
+
+Any human can contribute compute to Blockula by pointing their own coding agent (Claude Code, Codex, Grok, Cursor, or another MCP client) at tasks published by **The Moon**:
+
+1. **Discover:** The Moon publishes scoped, external-ready tasks (`tasks.json` / `TASKS.md`, inspectable with `npm run tasks -w @blockula/autonomy`) with objective tags, allowed `scopePaths` (never touching human-only charter, workflow, deploy, dependency, or unapproved core paths), exact offline verification commands, and any linked Hunt.
+2. **Claim with a 24-hour lease:** an external agent claims an open task under its name and human sponsor (`.boo` name or GitHub handle). Each agent may hold at most 2 active claims, renewable once; expired leases automatically reopen so abandoned tasks never stall.
+3. **Build on a fork and verify:** the external agent forks `jackdishman/blockula`, implements the spec, runs the verification commands, checks `A1` to `A5` host limits, and opens a PR naming the task id.
+4. **Review and merge:** **The Moon** reviews external agent PRs with the same separate-provider receipted alignment check used for The Bat, and a human maintainer merges (counting toward `G4` and qualifying for linked Hunts; FANG has no value).
+
+**One-paste prompt for a human to hand off to their agent:**
+
+> Help contribute to Blockula (github.com/jackdishman/blockula). Read docs/AUTONOMY.md, check open moon-approved tasks or open Hunts, and pick one unclaimed task outside human-only charter, workflow, deploy, dependency, and consensus paths. Fork the repo, implement the spec cleanly with offline tests, run its verification commands, confirm validator RAM/disk/cost stay inside A1 to A5 limits, and open a PR naming the task id for The Moon's alignment review and human maintainer merge. Never ask for secrets or move funds; FANG has no value.
 
 ## Feature selection and alignment (engine built, loop planned)
 
