@@ -1,5 +1,5 @@
 import { DEMO_NODE } from "@/lib/config";
-import { repoFile, X_ACCOUNT, X_URL, xWalletOf } from "@/lib/site";
+import { repoFile, siteXWalletOf, X_ACCOUNT, X_URL } from "@/lib/site";
 
 const DOC = repoFile("docs/X-LINKING.md");
 
@@ -16,7 +16,7 @@ export function SiteXPage() {
         <h1>Link your X account</h1>
         <p className="lead">Show your X handle on your Blockula account and your .boo names. You prove it with one public post, and you can take it away again.</p>
         {DEMO_NODE && (
-          <a className="btn btn-primary" href={xWalletOf(DEMO_NODE)} data-testid="site-x-demo-wallet">
+          <a className="btn btn-primary" href={siteXWalletOf(DEMO_NODE)} data-testid="site-x-demo-wallet">
             Open it in the public chain&apos;s wallet <span className="mono" aria-hidden="true">→</span>
           </a>
         )}
@@ -43,7 +43,7 @@ export function SiteXPage() {
           <p>blockula.app is the project&apos;s site, and it holds no wallet. Linking is signed by an owner key in the wallet a node serves, so your passkey stays on the origin where you made it.</p>
           {DEMO_NODE ? (
             <p>
-              On Blockula&apos;s public chain, that&apos;s <a href={xWalletOf(DEMO_NODE)}>Link X in its wallet</a>. On a friend&apos;s chain, open that node&apos;s wallet and go to <code>/x</code>.
+              On Blockula&apos;s public chain, that&apos;s <a href={siteXWalletOf(DEMO_NODE)}>Link X in its wallet</a>. On a friend&apos;s chain, open that node&apos;s wallet and go to <code>/x</code>.
             </p>
           ) : (
             <p>

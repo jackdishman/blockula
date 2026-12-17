@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { CONTRIBUTE_PROMPT, VALIDATOR_PROMPT, X_ACCOUNT, X_URL, demoNode, isPrivateHost, nodeAddress, validatorPrompt, walletOf, xWalletOf } from "./site.ts";
+import { CONTRIBUTE_PROMPT, VALIDATOR_PROMPT, X_ACCOUNT, X_URL, demoNode, isPrivateHost, nodeAddress, validatorPrompt, walletOf, xWalletOf, WALLET_URL, siteWalletOf, siteXWalletOf } from "./site.ts";
 
 test("https anywhere, plain http only on this machine or a private network (mcp/src/network.ts's rule)", () => {
   for (const [input, url] of [
@@ -49,6 +49,13 @@ test("the wallet a node serves, and the demo node's check", () => {
   assert.equal(walletOf("https://chain.example/"), "https://chain.example/wallet/");
   assert.equal(xWalletOf("https://chain.example"), "https://chain.example/wallet/x/");
   assert.equal(xWalletOf("https://chain.example/"), "https://chain.example/wallet/x/");
+  // The project site sends the public chain's wallet links to wallet.blockula.app/wallet/.
+  assert.equal(WALLET_URL, "https://wallet.blockula.app/wallet/");
+  assert.equal(siteWalletOf("https://demo.blockula.app"), WALLET_URL);
+  assert.equal(siteWalletOf("https://demo.blockula.app/"), WALLET_URL);
+  assert.equal(siteXWalletOf("https://demo.blockula.app"), "https://wallet.blockula.app/wallet/x/");
+  assert.equal(siteWalletOf("https://chain.example"), "https://chain.example/wallet/");
+  assert.equal(siteXWalletOf("https://chain.example/"), "https://chain.example/wallet/x/");
   assert.equal(demoNode(undefined), undefined);
   assert.equal(demoNode("  "), undefined);
   assert.equal(demoNode("https://demo.blockula.app/"), "https://demo.blockula.app");

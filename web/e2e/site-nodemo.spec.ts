@@ -15,7 +15,7 @@ test("with no public chain node configured, the home page reads nothing and show
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("A post-quantum blockchain built for agents.");
   await expect(page.getByTestId("site-readout")).toHaveCount(0);
   // The wallet link is the site's constant (web/lib/site.ts WALLET_URL), not the node's.
-  await expect(page.getByTestId("site-wallet-cta")).toHaveAttribute("href", "https://demo.blockula.app/wallet/");
+  await expect(page.getByTestId("site-wallet-cta")).toHaveAttribute("href", "https://wallet.blockula.app/wallet/");
   await expect(page.locator("#run .landing-cmd")).toHaveCount(2);
   await page.waitForTimeout(500);
   expect(fetches).toEqual([]);

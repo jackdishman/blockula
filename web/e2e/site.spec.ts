@@ -8,7 +8,7 @@ import { cspViolations, watchCsp } from "./helpers";
 const GENESIS = "d3".repeat(32);
 const cors = { "access-control-allow-origin": "*" };
 /** The wallet every "make a wallet" link opens (web/lib/site.ts WALLET_URL). */
-const WALLET_URL = "https://demo.blockula.app/wallet/";
+const WALLET_URL = "https://wallet.blockula.app/wallet/";
 const REPO = "https://github.com/jackdishman/blockula";
 /** What the site never says (the redesign's copy rules), in what a visitor can read. */
 const BANNED = /\b(mainnet|demo|example|playground|value|price|buy|sell|invest\w*|returns|play money|worth nothing|contracts?)\b|[—–]/i;

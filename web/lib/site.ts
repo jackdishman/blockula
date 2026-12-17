@@ -14,11 +14,17 @@ export const X_ACCOUNT = "BlockulaChain";
 export const X_URL = `https://x.com/${X_ACCOUNT}`;
 
 /**
- * The wallet every "make a wallet" link on the project site opens: the one Blockula's public chain
- * serves. A separate PR adds wallet.blockula.app; this constant switches to it then, and every
- * wallet link on the site follows. The host is never shown as text.
+ * The wallet every "make a wallet" link on the project site opens: Blockula's public chain's wallet,
+ * served at wallet.blockula.app (the same wallet and passkeys as demo.blockula.app/wallet/). The
+ * host is never shown as text.
+ *
+ * The path is `/wallet/`, not `/`: wallet.blockula.app redirects `/` to `/wallet/` and drops the
+ * query string on the way (Caddy `redir / /wallet/`), so a link built on `/` would lose `?to=`.
  */
-export const WALLET_URL = "https://demo.blockula.app/wallet/";
+export const WALLET_URL = "https://wallet.blockula.app/wallet/";
+
+/** Blockula's public chain's node, whose wallet the site links as WALLET_URL. */
+const PUBLIC_CHAIN_NODE = "https://demo.blockula.app";
 
 /** The repository, and its docs folder (linked from the site and the wallet's footer). */
 export const REPO_URL = "https://github.com/jackdishman/blockula";
@@ -81,6 +87,16 @@ export const walletOf = (node: string) => `${node.replace(/\/+$/, "")}/wallet/`;
 
 /** The wallet page for linking an X account (`app/x`), on a node that serves the wallet. */
 export const xWalletOf = (node: string) => `${walletOf(node)}x/`;
+
+/**
+ * The wallet the project site opens for a listed chain or the public chain's node: the public
+ * chain's is WALLET_URL, any other node's is the wallet that node serves.
+ */
+export const siteWalletOf = (node: string) =>
+  node.replace(/\/+$/, "") === PUBLIC_CHAIN_NODE ? WALLET_URL : walletOf(node);
+
+/** The wallet page for linking an X account, as the project site links it (siteWalletOf). */
+export const siteXWalletOf = (node: string) => `${siteWalletOf(node)}x/`;
 
 /**
  * NEXT_PUBLIC_DEMO_NODE as the site uses it: the node's base URL, or undefined when it's unset.

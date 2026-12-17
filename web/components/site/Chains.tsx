@@ -5,7 +5,7 @@ import { Command, INSTALL, REPO } from "@/components/Landing";
 import { Copy } from "@/components/ui";
 import { contactUrl, listingJson, listingLink, projectRun, units, type ListedChain } from "@/lib/chains";
 import { SITE_CHAINS } from "@/lib/config";
-import { CONTRIBUTE_PROMPT, validatorPrompt, walletOf } from "@/lib/site";
+import { CONTRIBUTE_PROMPT, siteWalletOf, validatorPrompt } from "@/lib/site";
 
 const REGISTRY = `${REPO}/blob/main/chains/README.md`;
 const RUN_A_NODE = `${REPO}/blob/main/docs/RUN-A-NODE.md`;
@@ -192,7 +192,7 @@ function ChainCard({ chain: c }: { chain: ListedChain }) {
       <p className="dim">{c.description}</p>
       {usable && (
         <div className="row-gap">
-          <a className="btn small primary" href={walletOf(c.rpc)} data-testid="chain-wallet">Open wallet</a>
+          <a className="btn small primary" href={siteWalletOf(c.rpc)} data-testid="chain-wallet">Open wallet</a>
           <a className="btn small" href={`${c.rpc}/`} data-testid="chain-explorer">Explorer</a>
           {takes && (
             <button type="button" className="btn small ghost" aria-expanded={open} aria-controls={`${id}-steps`} data-testid="chain-validate" onClick={() => setOpen((o) => !o)}>
