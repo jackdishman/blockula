@@ -134,7 +134,7 @@ host_chain_toml > "$work/fly.toml"
 ctx=$work/context
 install -d "$ctx/deploy/hosted"
 cp "$repo/deploy/entrypoint.sh" "$ctx/deploy/entrypoint.sh"
-cp "$here/hosted/Dockerfile" "$here/hosted/Caddyfile" "$ctx/deploy/hosted/"
+cp "$here/hosted/Dockerfile" "$here/hosted/Caddyfile" "$here/hosted/Caddyfile.extra" "$ctx/deploy/hosted/"
 fly deploy "$ctx" -c "$work/fly.toml" --dockerfile "$ctx/deploy/hosted/Dockerfile" --ha=false --depot=false --yes
 
 # 4. The key leaves Fly's secrets once the node runs from the volume.

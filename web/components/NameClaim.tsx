@@ -107,8 +107,8 @@ export function NameClaim({ onClaimed, onName, suggestion = "" }: { onClaimed: (
       {/* Prices are governance parameters: always the node's answer for this name, never a table. */}
       <p className="dim small" data-testid="name-price">
         {view?.price_display
-          ? SAFETY.namePrice(view.price_display, term, view.renewal_price_display ?? "the renewal price")
-          : "Shorter names cost more. Type one to see its price."}
+          ? SAFETY.namePrice(view.price_display, term, view.renewal_price_display ?? "the renewal cost")
+          : "Shorter names cost more. Type one to see its cost."}
       </p>
       <p className="onb-terms" data-testid="name-terms">
         {SAFETY.nameTerms(grace)}

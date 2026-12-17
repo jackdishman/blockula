@@ -35,7 +35,7 @@ function HuntsState() {
         <Stat v={(all.data?.hunts ?? []).filter((h) => h.status === "awarded").length} k="awarded" />
         <Stat v={new Set(open.flatMap((h) => h.funders.map((f) => f.account.address))).size} k="funders" />
       </div>
-      <Section title="Hunts" aside={<span className="dim small">biggest first</span>}>
+      <Section id="hunts" title="Hunts" aside={<span className="dim small">biggest first</span>}>
         <div className="filters" role="group" aria-label="Filter hunts">
           {(["open", "awarded", "cancelled", "expired", ""] as const).map((s) => (
             <button key={s || "all"} className="filter" aria-pressed={status === s} onClick={() => setStatus(s)}>
@@ -89,7 +89,7 @@ function PoolState({ brief }: { brief?: boolean }) {
         <Stat v={d.repos.length} k="repos" />
         <Stat v={d.jurors.active} k="jurors" />
       </div>
-      <Section title={s ? <>Séance #{s.id} · {phaseText(s)}</> : "No Séance open"} aside={s ? <Link className="small" href={to.seance(s.id)}>Open →</Link> : null}>
+      <Section id="seance" title={s ? <>Séance #{s.id} · {phaseText(s)}</> : "No Séance open"} aside={s ? <Link className="small" href={to.seance(s.id)}>Open →</Link> : null}>
         {s ? (
           <>
             <p>
@@ -206,7 +206,7 @@ function ValidatorsState() {
         <Stat v={d.epoch} k={<>current <Term k="epoch" /></>} />
         <Stat v={list("active").length} k="active" />
         <Stat v={left.toLocaleString("en-US")} k="blocks to the next epoch" />
-        <Stat v={d.min_bond_display ? <Fang display={d.min_bond_display} /> : "—"} k={<>minimum <Term k="bond" /></>} />
+        <Stat v={d.min_bond_display ? <Fang display={d.min_bond_display} /> : "·"} k={<>minimum <Term k="bond" /></>} />
       </div>
       {epochBlocks > 0 && (
         <div className="stack gap-6">
@@ -251,8 +251,8 @@ function NamesState() {
   return (
     <>
       <div className="figures">
-        <Stat v={status.data?.names?.toLocaleString("en-US") ?? "—"} k="names registered" />
-        <Stat v={status.data?.accounts?.toLocaleString("en-US") ?? "—"} k="accounts" />
+        <Stat v={status.data?.names?.toLocaleString("en-US") ?? "·"} k="names registered" />
+        <Stat v={status.data?.accounts?.toLocaleString("en-US") ?? "·"} k="accounts" />
       </div>
       <Section title="Look up a name">
         <label className="field">
@@ -263,7 +263,7 @@ function NamesState() {
           </div>
         </label>
         <div className="name-status mt-8" aria-live="polite">
-          {name && !ok && <span className="warn">3 to 32 of a–z, 0–9 and dashes.</span>}
+          {name && !ok && <span className="warn">3 to 32 of a to z, 0 to 9 and dashes.</span>}
           {ok && look.data && (look.data.available ? (
             <span className="ok">
               {look.data.name} is free for {look.data.price_display}. <Link href={to.name(name)}>Claim it →</Link>
@@ -283,7 +283,7 @@ function NamesState() {
             </span>
           ))}
         </div>
-        <p className="card-note">Names are registered for a year at a time and renewed by their owner. Three-letter names are scarcest and cost the most; five letters and up are cheapest. The price goes to the treasury.</p>
+        <p className="card-note">Names are registered for a year at a time and renewed by their owner. Three-letter names are scarcest and cost the most; five letters and up are cheapest. The cost goes to the treasury.</p>
       </Section>
     </>
   );
@@ -297,7 +297,7 @@ function AccountsState() {
   return (
     <>
       <div className="figures">
-        <Stat v={status.data?.accounts?.toLocaleString("en-US") ?? "—"} k="accounts" />
+        <Stat v={status.data?.accounts?.toLocaleString("en-US") ?? "·"} k="accounts" />
         <Stat v={<Fang display={status.data?.supply_display} short />} k="total supply" />
         <Stat v={<Fang display={status.data?.burned_display} />} k={<Term k="burned" />} />
       </div>

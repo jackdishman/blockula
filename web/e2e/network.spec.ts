@@ -1,7 +1,7 @@
 import { parseFang } from "@blockula/sdk";
 import { bech32m } from "@scure/base";
 import { CHAIN_ID, GENESIS } from "./env";
-import { createWallet, expect, storedHint, test } from "./helpers";
+import { createWallet, expect, openMore, storedHint, test } from "./helpers";
 import { MockNode } from "./mock-node";
 
 test("shows the network and chain id on every screen", async ({ page }) => {
@@ -96,7 +96,7 @@ test("a custom node: let through the CSP, trusted on first use, refused when its
   await custom.install(context);
   page.on("dialog", (d) => d.accept(d.type() === "prompt" ? url : undefined));
   await page.goto("/welcome");
-  await page.getByRole("combobox", { name: "Network" }).selectOption("custom");
+  await (await openMore(page)).getByRole("combobox", { name: "Network" }).selectOption("custom");
   // The page reloads with the node's origin in its CSP, and the node's chain on the badge.
   await expect(page.getByTestId("network-badge")).toContainText("Custom node");
   await expect(page.getByTestId("network-badge")).toContainText(CHAIN_ID);

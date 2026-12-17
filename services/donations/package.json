@@ -13,7 +13,7 @@
   },
   "license": "MIT",
   "dependencies": {
-    "@blockula/sdk": "1.0.17",
+    "@blockula/sdk": "1.0.18",
     "viem": "2.58.13"
   },
   "devDependencies": {

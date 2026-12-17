@@ -67,7 +67,7 @@ export function JuryCard({ pool }: { pool: ContributionsView }) {
           <Term k="soul">Your Soul</Term>
         </dt>
         <dd data-testid="jury-soul">
-          {!me ? "—" : !a ? "Reading…" : soul.display}{" "}
+          {!me ? "·" : !a ? "Reading…" : soul.display}{" "}
           <span className={enough === false && a ? "warn small" : "dim small"}>
             {rules.minSoul == null ? "the node didn't say how much a juror needs" : `jurors need at least ${rules.minSoul}`}
             {a && enough ? " · enough" : a && enough === false ? " · not enough yet" : ""}
@@ -75,7 +75,7 @@ export function JuryCard({ pool }: { pool: ContributionsView }) {
         </dd>
         <dt>Bond</dt>
         <dd data-testid="jury-bond">
-          {rules.bondDisplay ?? "—"} <span className="dim small">returned when you leave. A no-show loses part of it.</span>
+          {rules.bondDisplay ?? "·"} <span className="dim small">given back when you leave. A no-show loses part of it.</span>
         </dd>
         <dt>You</dt>
         <dd data-testid="jury-status">
@@ -128,7 +128,7 @@ export function JuryCard({ pool }: { pool: ContributionsView }) {
       {standing !== "none" && (
         <div className="jury-act" data-testid="jury-leave">
           <span className="eyebrow">leave the jury</span>
-          <p className="dim m0">Leaving returns your bond ({juror?.bond_display}) to this account. You can join again later.</p>
+          <p className="dim m0">Leaving gives your bond ({juror?.bond_display}) back to this account. You can join again later.</p>
           {cantLeave.length > 0 ? <Blockers list={cantLeave} testid="jury-leave-blocked" /> : <ActionForm spec={LEAVE} compact cta="Leave the jury" />}
         </div>
       )}

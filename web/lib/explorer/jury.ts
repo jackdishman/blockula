@@ -181,7 +181,7 @@ export function joinBlockers(i: JoinInput): Blocker[] {
   const { minSoul, minSoulPoints } = i.rules;
   const bond = i.post ?? i.rules.bond;
   if (minSoulPoints != null && i.soul.points < minSoulPoints)
-    out.push({ code: "low_soul", text: `Jurors need at least ${minSoul} Soul, and this account has ${i.soul.display}. Soul comes from work a jury accepted, or a grant from the chain's admins: it can't be bought or sent.` });
+    out.push({ code: "low_soul", text: `Jurors need at least ${minSoul} Soul, and this account has ${i.soul.display}. Soul comes from work a jury accepted, or a grant from the chain's admins: it can't be traded or sent.` });
   // The fee comes on top of the bond, so the bond alone isn't enough; the preview checks the exact fee.
   if (i.status !== "enrolled" && bond != null && i.transferable != null && i.transferable <= bond)
     out.push({ code: "low_balance", text: `The bond is ${asInput(bond)} ${unit} and this account can move ${asInput(i.transferable)} ${unit} now: not enough for the bond and the fee.` });

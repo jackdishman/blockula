@@ -2,12 +2,12 @@
 
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { Apparition } from "@/components/Haunt";
 import { Flow, type FeesView, type ParamsView } from "@/components/landing/Flow";
 import { Copy } from "@/components/ui";
 import { agentPrompt } from "@/lib/agent-prompt";
 import { DEFAULT_NETWORK, RP_ID, RPC, SERVED, walletUrl } from "@/lib/config";
 import { useNode } from "@/lib/explorer/node";
+import { chainLabel } from "@/lib/nav";
 import { X_ACCOUNT, X_URL } from "@/lib/site";
 import { useWallet } from "@/lib/wallet";
 
@@ -43,7 +43,7 @@ export function Command({ text, label }: { text: string; label?: string }) {
 }
 
 export const USES: { title: string; body: string }[] = [
-  { title: "A friends' IOU ledger", body: "Pay `sam.boo` back for pizza, with a memo saying why. Everyone sees the same history." },
+  { title: "A friends' IOU ledger", body: "Pay `alice.boo` back for pizza, with a memo saying why. Everyone sees the same history." },
   { title: "A shared kitty", body: "A multisig account that spends only when, say, 2 of 3 of you approve." },
   { title: "Group decisions", body: "Put a question up as a proposal; holders vote with their coins." },
   { title: "Bounties", body: "Hunts escrow coins on a GitHub issue and pay whoever's PR fixes it." },
@@ -58,29 +58,29 @@ export function Landing() {
   const params = useNode<ParamsView>(status ? "/params" : null, { every: 60_000 });
   const down = !status && chain.state !== "checking";
   const token = status?.token ?? "FANG";
-  const name = status?.name || status?.chain_id;
+  // Blockula's public chain is called that; any other by its own name, else its id.
+  const name = chainLabel(status?.chain_id, status?.genesis_hash, status?.name);
   // `undefined` until /api/fees answers: programs are on only when it has a `fuel` section.
   const programs = !status ? undefined : fees.data ? !!fees.data.fuel : fees.error ? false : undefined;
 
   return (
     <main className="narrow stack-lg landing">
-      <div className="center">
-        <Apparition kind="moon" />
-        <span className="eyebrow">Blockula</span>
+      <div className="page-intro">
+        <p className="label">
+          <span className={`dot${status ? " ok" : ""}`} aria-hidden="true" />
+          {status ? `${status.chain_id} · block ${status.height.toLocaleString("en-US")}` : "Blockula"}
+        </p>
         {status ? (
           <>
             <h1 data-testid="landing-chain">{name}</h1>
-            <p className="lead">
-              You&apos;re looking at <b>{name}</b>, a chain whose unit is <b>{token}</b>. Here&apos;s what to do on it.
+            <p>
+              You&apos;re looking at <b>{name}</b>, a chain whose unit is <b>{token}</b>. Make a passkey wallet and send a post-quantum transaction: no seed phrase, no install.
             </p>
-            <span className="landing-meta mono">
-              {status.chain_id} · block {status.height.toLocaleString("en-US")}
-            </span>
           </>
         ) : (
           <>
             <h1>Start your own quantum-safe ledger</h1>
-            <p className="lead">One command names a chain and starts it on your machine. Friends&apos; computers join it.</p>
+            <p>One command names a chain and starts it on your machine. Friends&apos; computers join it.</p>
           </>
         )}
       </div>
@@ -141,8 +141,8 @@ export function Landing() {
         </div>
       </section>
 
-      <p className="dim small center">
-        Blockula isn&apos;t externally audited. <a href={REPO}>Source on GitHub</a>. News: <a href={X_URL} rel="me" data-testid="x-account">@{X_ACCOUNT} on X</a>.
+      <p className="hint">
+        Experimental software. No third-party security audit. <a href={REPO}>Source on GitHub</a>. News: <a href={X_URL} rel="me" data-testid="x-account">@{X_ACCOUNT} on X</a>.
       </p>
     </main>
   );

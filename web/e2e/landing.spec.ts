@@ -70,13 +70,13 @@ test("a first visit to / shows this chain and the get-started path", async ({ pa
   await expect(page.locator(".flow-share")).toHaveText(["Stakers70%", "Contribution pool20%", "Treasury10%"]);
   await expect(page.getByTestId("flow-burn")).toContainText("burns 0.1 JACK more");
   await expect(main).toContainText("21 days after you unstake");
-  await expect(main).toContainText("has no value by design");
+  await expect(main).toContainText("It is a thank-you by design");
 
   // Use cases, and what the page never says.
   await expect(page.locator(".landing-use")).toHaveCount(6);
-  await expect(main).toContainText("isn't externally audited");
+  await expect(main).toContainText("Experimental software. No third-party security audit.");
   await expect(main.getByTestId("x-account")).toHaveAttribute("href", "https://x.com/BlockulaChain");
-  await expect(main).not.toContainText(/mainnet|\bcontracts?\b|token sale/i);
+  await expect(main).not.toContainText(/mainnet|\bdemo\b|\bcontracts?\b|token sale|\bvalue\b|[—–]/i);
 
   await page.getByRole("link", { name: "Make a wallet" }).click();
   await expect(page).toHaveURL(/\/welcome$/);

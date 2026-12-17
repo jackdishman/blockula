@@ -120,6 +120,21 @@ case "${TLS_PROXY:-}" in
     case "$TLS_DOMAIN" in
       *[!A-Za-z0-9.-]* | .* | *. | -* | *..*) echo "refusing to start: TLS_DOMAIN must be one host name, like chain.example.org, got $TLS_DOMAIN" >&2; exit 1 ;;
     esac
+    # EXTRA_TLS_DOMAINS: optional, comma-separated bare host names, each served like TLS_DOMAIN
+    # with / redirected to /wallet/ (deploy/hosted/Caddyfile.extra). Checked like TLS_DOMAIN.
+    extra_sites=""
+    oldifs=$IFS
+    IFS=,
+    for d in ${EXTRA_TLS_DOMAINS:-}; do
+      IFS=$oldifs
+      case "$d" in
+        *[!A-Za-z0-9.-]* | "" | .* | *. | -* | *..*) echo "refusing to start: EXTRA_TLS_DOMAINS must be comma-separated host names, like wallet.example.org, got $EXTRA_TLS_DOMAINS" >&2; exit 1 ;;
+      esac
+      extra_sites="${extra_sites:+$extra_sites, }https://$d"
+      IFS=,
+    done
+    IFS=$oldifs
+    EXTRA_TLS_SITES=$extra_sites
     case "$TLS_ACME_EMAIL" in
       *[!A-Za-z0-9@._+-]* | *@*@* | @* | *@) echo "refusing to start: TLS_ACME_EMAIL must be one plain email address, got $TLS_ACME_EMAIL" >&2; exit 1 ;;
       *@*) ;;
@@ -152,6 +167,16 @@ start_caddy() {
   command -v "$caddy" >/dev/null 2>&1 || { echo "⚠️  TLS_PROXY=caddy, but this image has no $caddy: running the node without TLS on $TLS_INTERNAL_PORT" >&2; return 0; }
   [ -f "$caddyfile" ] || { echo "⚠️  TLS_PROXY=caddy, but $caddyfile is missing: running the node without TLS on $TLS_INTERNAL_PORT" >&2; return 0; }
   mkhome "$TLS_STORAGE" || { echo "⚠️  can't make $TLS_STORAGE: running the node without TLS on $TLS_INTERNAL_PORT" >&2; return 0; }
+  # Extra host names (EXTRA_TLS_DOMAINS): the Caddyfile plus deploy/hosted/Caddyfile.extra,
+  # written where Caddy's user can read it. Without them Caddy reads the Caddyfile as it is.
+  if [ -n "${extra_sites}" ]; then
+    extrafile=$(dirname "$caddyfile")/Caddyfile.extra
+    if [ -f "$extrafile" ] && cat "$caddyfile" "$extrafile" > "$TLS_STORAGE/Caddyfile" 2>/dev/null; then
+      caddyfile=$TLS_STORAGE/Caddyfile
+    else
+      echo "⚠️  EXTRA_TLS_DOMAINS is set, but $extrafile can't be added: serving $TLS_DOMAIN only" >&2
+    fi
+  fi
   # The node listens on every address unless BIND names one; Caddy reaches it on loopback.
   case "$bind" in
     :: | 0.0.0.0) TLS_UPSTREAM=127.0.0.1:$1 ;;
@@ -162,7 +187,7 @@ start_caddy() {
   (
     # What the Caddyfile reads, exported here and not above: the node's environment is the
     # machine's, with nothing of Caddy's added.
-    export TLS_DOMAIN TLS_ACME_EMAIL TLS_INTERNAL_PORT TLS_STORAGE TLS_UPSTREAM
+    export TLS_DOMAIN TLS_ACME_EMAIL TLS_INTERNAL_PORT TLS_STORAGE TLS_UPSTREAM EXTRA_TLS_SITES
     # Caddy (or the pause before its next start) runs as this subshell's child, so a signal is
     # handled here at once. On a stop the child is told, and this subshell exits only when the
     # child has: whoever waits for it (stop_caddy) then knows Caddy is gone. Caddy closes its

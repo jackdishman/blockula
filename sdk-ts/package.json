@@ -1,6 +1,6 @@
 {
   "name": "@blockula/sdk",
-  "version": "1.0.17",
+  "version": "1.0.18",
   "description": "🧛 TypeScript SDK for Blockula: wallets with post-quantum signatures (ML-DSA-65), .boo names and transfers. Experimental software, provided as is under MIT.",
   "type": "module",
   "main": "dist/index.js",
@@ -27,8 +27,8 @@
   },
   "license": "MIT",
   "dependencies": {
-    "@noble/hashes": "2.4.0",
-    "@noble/post-quantum": "0.7.1",
+    "@noble/hashes": "2.5.0",
+    "@noble/post-quantum": "0.8.0",
     "@scure/base": "2.4.0"
   },
   "devDependencies": {

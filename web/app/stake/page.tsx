@@ -234,7 +234,7 @@ function PoolRow({ d, v, validators, terms, run }: { d: StakeDelegation; v?: Val
       drops = parseFang(amount);
       if (drops <= 0n) amountErr = "Enter more than zero.";
       // The chain refuses more than the stake is worth; all of it is the empty field.
-      else if (drops > BigInt(d.value)) amountErr = `That's more than this stake is worth (your node says ${exact(BigInt(d.value))}). Leave the field empty to ${open === "move" ? "move" : "unstake"} all of it.`;
+      else if (drops > BigInt(d.value)) amountErr = `That's more than this stake holds (your node says ${exact(BigInt(d.value))}). Leave the field empty to ${open === "move" ? "move" : "unstake"} all of it.`;
     }
   } catch {
     amountErr = "Use a number like 1 or 0.25.";
@@ -265,7 +265,7 @@ function PoolRow({ d, v, validators, terms, run }: { d: StakeDelegation; v?: Val
   };
 
   const meta = [v && `${pct(v.commission_bps)} commission`, BigInt(d.value) > BigInt(d.principal) && `earned ${displayFang(BigInt(d.value) - BigInt(d.principal))}`, d.self_bond && "self-bond", v?.jailed && `jailed until block #${v.jailed.until}`].filter(Boolean).join(" · ");
-  const howMuch = drops === null ? `all of it (about ${displayFang(d.value)} at your node's latest price)` : exact(drops);
+  const howMuch = drops === null ? `all of it (about ${displayFang(d.value)} at your node's latest rate)` : exact(drops);
 
   return (
     <div className="pool-row" data-testid="pool">
@@ -284,7 +284,7 @@ function PoolRow({ d, v, validators, terms, run }: { d: StakeDelegation; v?: Val
             summary={drops === null ? `Unstake all of your stake with ${label(d)}` : `Unstake ${exact(drops)} from ${label(d)}`}
             rows={[
               ...validatorRows(v, d.validator, terms),
-              ["Amount", drops === null ? howMuch : <>{howMuch} <span className="dim small">(the chain turns it into pool shares at its own price when it runs, so at least that much unbonds)</span></>],
+              ["Amount", drops === null ? howMuch : <>{howMuch} <span className="dim small">(the chain turns it into pool shares at its own rate when it runs, so at least that much unbonds)</span></>],
               ["Back in", `${terms.unbondingFor}${terms.backAbout ? `, ${terms.backAbout}` : ""}. Then withdraw it here.`],
               FEE_ROW,
             ]}
@@ -316,7 +316,7 @@ function PoolRow({ d, v, validators, terms, run }: { d: StakeDelegation; v?: Val
             rows={[
               ...validatorRows(v, d.validator, terms, "From"),
               ...validatorRows(target, target.validator.address, terms, "To"),
-              ["Amount", <>{drops === null ? howMuch : `about ${exact(drops)}, at your node's latest price`} <Shares n={drops === null ? d.shares : sharesFor(d, drops)} /></>],
+              ["Amount", <>{drops === null ? howMuch : `about ${exact(drops)}, at your node's latest rate`} <Shares n={drops === null ? d.shares : sharesFor(d, drops)} /></>],
               FEE_ROW,
             ]}
             terms={[moveRisk(terms.unbondingFor), stakeRisk(terms.unbondingFor), ...founder]}

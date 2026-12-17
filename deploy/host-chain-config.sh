@@ -3,8 +3,8 @@
 # (sourced by host-chain.sh; deploy/test-deploy.sh checks it offline). It prints TOML.
 #
 # Reads: APP, REGION, VERSION, SHA256 (the release archive's), DOMAIN, HOSTED_DIR, VM_MEMORY,
-# TLS_PROXY (caddy or fly), TLS_ACME_EMAIL (with caddy), and the optional PEER_HTTP and
-# PULSE_EXCLUDE.
+# TLS_PROXY (caddy or fly), TLS_ACME_EMAIL (with caddy), and the optional PEER_HTTP,
+# PULSE_EXCLUDE, EXTRA_TLS_DOMAINS and WEBAUTHN_RELATED_ORIGINS.
 #
 # Who terminates HTTPS on 443 is TLS_PROXY's choice (docs/PQ-TRANSPORT.md, "Public RPC"):
 #   caddy  Fly passes 443 through as raw TCP, with a PROXY v2 header carrying the client's
@@ -34,6 +34,28 @@ host_chain_tls_settings() {
     caddy) ;;
     *) echo "TLS_PROXY is caddy (TLS in the machine, X25519MLKEM768 first) or fly (Fly's edge), not $TLS_PROXY" >&2; return 1 ;;
   esac
+  # Optional extra host names, comma-separated (Caddy serves each like DOMAIN).
+  if [ -n "${EXTRA_TLS_DOMAINS:-}" ]; then
+    case "$EXTRA_TLS_DOMAINS" in
+      *[!a-z0-9.,-]* | ,* | *, | *,,* | .* | *..*) echo "EXTRA_TLS_DOMAINS is comma-separated bare host names, like wallet.example.org, not $EXTRA_TLS_DOMAINS" >&2; return 1 ;;
+    esac
+  fi
+  # Optional WebAuthn related origins, comma-separated https origins (node's /.well-known/webauthn).
+  if [ -n "${WEBAUTHN_RELATED_ORIGINS:-}" ]; then
+    case "$WEBAUTHN_RELATED_ORIGINS" in
+      *[!a-z0-9:/.,-]*) echo "WEBAUTHN_RELATED_ORIGINS is comma-separated https origins, like https://wallet.example.org, not $WEBAUTHN_RELATED_ORIGINS" >&2; return 1 ;;
+    esac
+    local o
+    local oifs=$IFS
+    IFS=,
+    for o in $WEBAUTHN_RELATED_ORIGINS; do
+      case "$o" in
+        https://?*) case "${o#https://}" in *[!a-z0-9.-]*) IFS=$oifs; echo "WEBAUTHN_RELATED_ORIGINS is comma-separated https origins, like https://wallet.example.org, not $WEBAUTHN_RELATED_ORIGINS" >&2; return 1 ;; esac ;;
+        *) IFS=$oifs; echo "WEBAUTHN_RELATED_ORIGINS is comma-separated https origins, like https://wallet.example.org, not $WEBAUTHN_RELATED_ORIGINS" >&2; return 1 ;;
+      esac
+    done
+    IFS=$oifs
+  fi
   if [ -z "${TLS_ACME_EMAIL:-}" ]; then
     echo "TLS_ACME_EMAIL is required: the contact address of the Let's Encrypt account that issues $DOMAIN's certificate (or TLS_PROXY=fly for Fly's edge TLS, without post-quantum key exchange)" >&2
     return 1
@@ -58,7 +80,9 @@ host_chain_toml() {
     tls_env="
   TLS_PROXY = \"caddy\"
   TLS_DOMAIN = \"$DOMAIN\"
-  TLS_ACME_EMAIL = \"$TLS_ACME_EMAIL\""
+  TLS_ACME_EMAIL = \"$TLS_ACME_EMAIL\"${EXTRA_TLS_DOMAINS:+"
+  EXTRA_TLS_DOMAINS = \"$EXTRA_TLS_DOMAINS\""}${WEBAUTHN_RELATED_ORIGINS:+"
+  WEBAUTHN_RELATED_ORIGINS = \"$WEBAUTHN_RELATED_ORIGINS\""}"
     https_port=""
     tls_service="# HTTPS: 443 goes through Fly untouched (no tls handler), behind a PROXY v2 header with the
 # client's address, to Caddy in the machine. No health check: Caddy isn't the machine's health.

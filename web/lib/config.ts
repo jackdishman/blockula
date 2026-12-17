@@ -147,13 +147,38 @@ export function appPath(): string {
   return app.replace(/(.)\/$/, "$1") || "/";
 }
 
+/**
+ * Other hosts that serve the same served wallet and share its passkeys, as `host=rpId` pairs
+ * separated by commas (build-time `NEXT_PUBLIC_SERVED_RP_ALIASES`). On such a host the wallet asks
+ * for the rpId named here, which WebAuthn allows when that rpId's `/.well-known/webauthn` lists
+ * the host's origin (Related Origin Requests), so passkeys made on the rpId's host keep working
+ * and derive the same keys. The default gives Blockula's wallet a host without "demo" in its
+ * name. A host that isn't listed keeps the default: its own host name.
+ */
+export const SERVED_RP_ALIASES = process.env.NEXT_PUBLIC_SERVED_RP_ALIASES ?? "wallet.blockula.app=demo.blockula.app";
+
+/** The rpId for a served wallet on `hostname`: its alias's rpId, else `hostname` itself. */
+export function servedRpId(hostname: string, aliases: string = SERVED_RP_ALIASES): string {
+  const host = hostname.toLowerCase();
+  for (const pair of aliases.split(",")) {
+    const [from, rpId] = pair.split("=").map((part) => part.trim().toLowerCase());
+    if (from && rpId && from === host) return rpId;
+  }
+  return hostname;
+}
+
+/** Whether `hostname` is a host listed in `aliases`, which may use its alias's rpId. */
+export function servedRpAlias(hostname: string, aliases: string = SERVED_RP_ALIASES): boolean {
+  return servedRpId(hostname, aliases) !== hostname;
+}
+
 /** The served wallet's settings, read from the page's own location (empty while prerendering). */
 export function servedConfig(): { network: Network; rpId: string; walletUrl: string } {
   const loc = typeof window === "undefined" ? null : window.location;
   return {
     // The same label while prerendering and in the browser; the chain's own name is the node's.
     network: { key: "served", label: "this chain", rpc: loc?.origin ?? "" },
-    rpId: loc?.hostname ?? "",
+    rpId: loc ? servedRpId(loc.hostname) : "",
     walletUrl: loc ? `${loc.origin}${BASE_PATH}` : BASE_PATH,
   };
 }

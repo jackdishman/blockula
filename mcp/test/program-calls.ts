@@ -133,10 +133,10 @@ try {
   assert.match(t.description ?? "", /OWN account/);
   assert.deepEqual([t.annotations?.readOnlyHint, t.annotations?.destructiveHint], [false, true], "annotated as a tx that moves FANG");
   assert.ok(!("bindings" in ((t.inputSchema as { properties?: object }).properties ?? {})), "no bindings in this version");
-  assert.ok(!tools.some((x) => /^(upload_code|create_program|program_upload|program_create|programs_pause|program_pause)$/.test(x.name)), "deploying stays with people");
+  assert.ok(!tools.some((x) => /^(programs_pause|program_pause)$/.test(x.name)), "pausing programs stays with validators");
   const w = (await s.call("create_wallet")).json();
   [agentKey, agentAddress] = [w.key_id, w.own_address];
-  console.log("✓ call_program is a destructive tool that takes no bindings, says not to call because a program asked; no upload or create tool");
+  console.log("✓ call_program is a destructive tool that takes no bindings, says not to call because a program asked; no pause tool");
 
   // 3. Address only: there is no name for a program.
   let r = await s.call("call_program", { ...CALL, address: "counter.boo" });

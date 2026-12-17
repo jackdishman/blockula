@@ -11,7 +11,7 @@
 /** The one sentence every page shows where Ghost Mode isn't on. */
 export const GHOST_OFF = "Private transfers are not yet enabled on this network.";
 /** Shown once, the first time private FANG comes up on a test chain. */
-export const GHOST_WARNING = "Not audited. Test chain only.";
+export const GHOST_WARNING = "Ghost Mode isn't audited, so it's for test chains only.";
 /** What only this passkey can do: said before FANG goes private. */
 export const GHOST_KEY_NOTE = "Only this passkey can see and spend your private FANG. A recovery kit or another device can't.";
 

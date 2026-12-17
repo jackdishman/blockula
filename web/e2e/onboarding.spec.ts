@@ -9,7 +9,7 @@ import { createWallet, cspViolations, expect, test, watchCsp } from "./helpers";
 
 /** Words the wallet no longer says: absolute quantum claims, FANG as a currency, a mainnet to come. */
 const OVERCLAIMS = /quantum-safe|Safe from tomorrow|Blockula's currency|mainnet/i;
-const NO_VALUE = "These coins have no value: nobody sells them, buys them or gets paid in them.";
+const NO_VALUE = "These coins are a thank-you: nobody trades them or gets paid in them.";
 
 async function introAndCreate(page: Page) {
   await page.goto("/welcome");

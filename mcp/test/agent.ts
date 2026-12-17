@@ -334,6 +334,8 @@ const fake = {
   githubVerified: false,
   /** Names active on the fake chain, with their owners (/api/name). */
   activeNames: new Map<string, string>(),
+  /** /api/fees' fuel section (programs on, paused, ...), or none when undefined: programs off. */
+  fuel: undefined as string | undefined,
 };
 const acct = (a: string): Acct => fake.accounts.get(a) ?? { balance: 0n, nonce: 0, exists: false };
 const pendingOf = (a: string) => fake.pending.filter((t) => t.from === a).length;
@@ -405,7 +407,7 @@ const node: Server = createServer((req, res) => {
       if (fake.accountDelayMs) await new Promise((r) => setTimeout(r, fake.accountDelayMs));
       return reply(200, answer);
     }
-    if (path === "/fees") return reply(200, { height: height(), suggested: { flat: "10000", rate: "10000" }, account_creation_fee: "100000000" });
+    if (path === "/fees") return reply(200, { height: height(), suggested: { flat: "10000", rate: "10000" }, account_creation_fee: "100000000", ...(fake.fuel ? { fuel: { status: fake.fuel } } : {}) });
     if (path === "/params") return reply(200, { params: { name_price_3: "100000000000", name_price_4: "25000000000", name_price_5: "5000000000", name_renewal_bps: "2000" } });
     if (path === "/name/bob" || path === "/name/bob.boo") return reply(200, { name: "bob.boo", status: "active", available: false, owner: { address: BOB, name: "bob.boo" }, price: "5000000000", renewal_price: "1000000000" });
     const active = path.startsWith("/name/") ? fake.activeNames.get(path.slice(6).replace(/\.boo$/, "")) : undefined;
@@ -787,6 +789,47 @@ assert.deepEqual([me.stored_at, statSync(me.stored_at).mode & 0o777, me.existed,
   assert.deepEqual([fake.posted.length, fake.faucetHits], [posted, hits], "nothing was sent, and the faucet wasn't called");
   fake.status = {};
   fake.activeNames.clear();
+
+  // The demo chain's guestbook is a program: sign it with call_program, not a plain payment.
+  const demo = KNOWN_CLOCKS["blockula-demo-2"];
+  const demoStatus = { chain_id: "blockula-demo-2", genesis_hash: KNOWN_GENESIS["blockula-demo-2"], faucet: true, height: Math.min(10, heightLimit(demo.createdAtMs, demo.blockTimeMs, Date.now())) };
+  const demoHome = join(dir, "todo-demo");
+  fake.status = demoStatus;
+  fake.fuel = "on";
+  s = await server(demoHome, {}, ["--network", "demo"]);
+  const demoAgent = (await s.call("create_wallet")).json().own_address as string;
+  await s.close();
+  fake.accounts.set(demoAgent, { balance: 5n * FANG, nonce: 0, exists: true, names: ["x"] } as any);
+  fake.activeNames.set("guestbook", BOB);
+  s = await server(demoHome, {}, ["--network", "demo"]);
+  t = await todo(s);
+  let book = t.things_to_do.find((x) => x.tool === "call_program" || (x.tool === "send" && x.args?.to === "guestbook.boo"));
+  assert.equal(book?.tool, "call_program", JSON.stringify(t));
+  assert.deepEqual(
+    [book?.args?.address, book?.args?.method, book?.args?.version_digest, book?.args?.value, book?.args?.storage_limit],
+    ["boo13dqvak4ad2j878d2x8d6kq7pf6j0d2r05e0duzs2y27x33ep954qn5hkvq", "sign", "20dd4c65b1b2370f1a8d19d2c1bd10849b50e311b47d880d8eeca9667eff3989", "0.1", "0.04"],
+  );
+  assert.match(book?.why ?? "", /isn't written in the book/);
+  assert.ok(!t.things_to_do.some((x) => x.tool === "send" && x.args?.to === "guestbook.boo"), "no plain payment to guestbook.boo on the demo chain");
+  await s.close();
+  // The demo chain with programs not taking calls, and another chain: the plain payment, as before.
+  fake.fuel = "paused";
+  s = await server(demoHome, {}, ["--network", "demo"]);
+  t = await todo(s);
+  book = t.things_to_do.find((x) => x.tool === "call_program" || (x.tool === "send" && x.args?.to === "guestbook.boo"));
+  assert.deepEqual([book?.tool, book?.args?.to], ["send", "guestbook.boo"], JSON.stringify(t));
+  await s.close();
+  fake.fuel = "on";
+  fake.status = { faucet: true };
+  s = await server(demoHome);
+  t = await todo(s);
+  book = t.things_to_do.find((x) => x.tool === "call_program" || (x.tool === "send" && x.args?.to === "guestbook.boo"));
+  assert.deepEqual([book?.tool, book?.args?.to], ["send", "guestbook.boo"], JSON.stringify(t));
+  await s.close();
+  fake.fuel = undefined;
+  fake.status = {};
+  fake.activeNames.clear();
+  fake.accounts.delete(demoAgent);
   console.log("✓ things_to_do: create_wallet, faucet, register_name, the guestbook (memo public), the game, open Hunts and the demo chain, each only when the chain's state calls for it; nothing signed");
 }
 

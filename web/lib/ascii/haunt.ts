@@ -41,7 +41,9 @@ export interface HauntOptions {
 }
 
 const FONT = 11;
-const FOG = [".", ",", "-", "~", "="].map(glyph);
+/** How strongly the backdrop prints over the page's --bg (each cell's own opacity times this). */
+const BACKDROP_OPACITY = 0.1;
+const FOG =[".", ",", "-", "~", "="].map(glyph);
 
 // Sprite bats: wings up, level, down, level. Spaces are transparent.
 const SMALL = [["\\^v^/"], ["-^v^-"], ["/^v^\\"], ["-^v^-"]];
@@ -350,7 +352,8 @@ export function mountHaunt(canvas: HTMLCanvasElement, options: HauntOptions = {}
 
   const paint = () => {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    if (glyphs) cells.paint(ctx, glyphs);
+    // Cream and red ink at about a tenth of their strength: a texture on --bg, never competing with the page.
+    if (glyphs) cells.paint(ctx, glyphs, 0, 0, BACKDROP_OPACITY);
   };
 
   const now = () => performance.now() / 1000;

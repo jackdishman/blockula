@@ -68,14 +68,15 @@ export function buildDrafts(pack: FactPack): Draft[] {
     });
   }
 
-  const active = facts.active7d;
+  // The week's count, or the day's where the node holds less than a week (the fact pack keeps only whole windows).
+  const active = facts.active7d ?? facts.active1d;
   if (active !== undefined && (active.value as number) >= 2 && has("docs/REFERENCE.md")) {
     const n = chainClaim("active-accounts", active);
     const doc = docClaim("reference", "docs/REFERENCE.md");
     out.push({
       id: "pulse",
       template: "pulse",
-      text: `${n.span} accounts were active on Blockula in the past week, with bots and validators left out. The count comes from GET /api/status, under pulse. How it is counted: ${doc.span}`,
+      text: `${n.span} accounts were active on Blockula in the past ${active === facts.active7d ? "week" : "day"}, with bots and validators left out. The count comes from GET /api/status, under pulse. How it is counted: ${doc.span}`,
       claims: [n, doc],
     });
   }

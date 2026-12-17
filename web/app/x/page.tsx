@@ -10,8 +10,7 @@ export const metadata: Metadata = {
     description: "Show your X handle on a Blockula account with one public post. The project's only X account is @BlockulaChain.",
     path: "/x",
   }),
-  description:
-    "Show your X handle on a Blockula account with one public post. The project's only X account is @BlockulaChain. FANG is a test coin with no value.",
+  description: "Show your X handle on a Blockula account with one public post. The project's only X account is @BlockulaChain.",
 };
 
 /**

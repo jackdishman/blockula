@@ -109,6 +109,38 @@ test("nodes that disagree, or a second node that is unset, fail the chain drafts
   }
 });
 
+test("a node that holds only part of the pulse week: the report says which node, and why", async () => {
+  // The drafting node holds two days: the pulse draft counts the past day, and the report says why.
+  const pruned = world({ chain: [{ windows: { "7d": false, "1d": true }, historyFrom: 1_397_297 }, {}] });
+  try {
+    const r = await runShadow(pruned.deps);
+    const pulse = r.drafts.find((d) => d.id === "pulse")!;
+    assert.ok(pulse.passes && /in the past day/.test(pulse.text));
+    assert.match(readFileSync(join(pruned.out, "report.md"), "utf8"), /Facts that couldn't be read:\n\n- node-a's 7d pulse window is incomplete \(history_from 1397297\): its count isn't used, and the pulse draft counts the past day/);
+  } finally {
+    pruned.done();
+  }
+  // The drafting node holds the week and the other doesn't: the draft counts the past day too, and passes, and the report names the other.
+  const synced = world({ chain: [{}, { windows: { "7d": false, "1d": true }, historyFrom: 1_034_000 }] });
+  try {
+    const r = await runShadow(synced.deps);
+    assert.deepEqual(r.drafts.map((d) => [d.id, d.passes]), [["validators", true], ["release", true], ["pulse", true], ["hunts", true]]);
+    assert.match(r.drafts.find((d) => d.id === "pulse")!.text, /^40 accounts were active on Blockula in the past day/);
+    assert.match(readFileSync(join(synced.out, "report.md"), "utf8"), /- node-b's 7d pulse window is incomplete \(history_from 1034000\): its count isn't used, and the pulse draft counts the past day/);
+  } finally {
+    synced.done();
+  }
+  // The other holds neither window whole: no pulse draft, and the rest pass.
+  const young = world({ chain: [{}, { windows: { "7d": false, "1d": false }, historyFrom: 1_483_000 }] });
+  try {
+    const r = await runShadow(young.deps);
+    assert.deepEqual(r.drafts.map((d) => [d.id, d.passes]), [["validators", true], ["release", true], ["hunts", true]]);
+    assert.match(readFileSync(join(young.out, "report.md"), "utf8"), /- node-b's 7d pulse window is incomplete \(history_from 1483000\): its count isn't used, and there is no pulse draft/);
+  } finally {
+    young.done();
+  }
+});
+
 test("state carries over: a donation doesn't lift the mode for 72 hours, and the log goes on from its head", async () => {
   const w = world();
   try {

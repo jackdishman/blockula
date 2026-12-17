@@ -17,7 +17,7 @@ test("the manifest and touch icon are served and linked", async ({ page, request
   expect(m.status()).toBe(200);
   expect(m.headers()["content-type"]).toMatch(/^application\/manifest\+json/);
   const manifest = await m.json();
-  expect(manifest).toMatchObject({ name: "Blockula Wallet", short_name: "Blockula", start_url: "./", scope: "./", display: "standalone", background_color: "#ece3cd" });
+  expect(manifest).toMatchObject({ name: "Blockula Wallet", short_name: "Blockula", start_url: "./", scope: "./", display: "standalone", background_color: "#0c0a09" });
   const base = new URL(manifestHref as string, page.url());
   for (const href of [iconHref as string, ...manifest.icons.map((i: { src: string }) => new URL(i.src, base).pathname)]) {
     const r = await request.get(href);

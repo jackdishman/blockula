@@ -9,7 +9,7 @@ export const dynamic = "force-static";
  * (Chrome) name and open. `start_url`, `scope` and the icons are relative to the manifest's own
  * URL, so the one file works at `/` (the hosted wallet) and at `/wallet/` (the wallet a node
  * serves). That node puts its chain's name in place of "Blockula" (node/src/wallet.rs), as it does
- * the pages' titles; colors are the paper and ink of app/globals.css.
+ * the pages' titles; colors are app/globals.css's `--bg`.
  */
 export default function manifest(): MetadataRoute.Manifest {
   return {
@@ -19,8 +19,8 @@ export default function manifest(): MetadataRoute.Manifest {
     start_url: "./",
     scope: "./",
     display: "standalone",
-    background_color: "#ece3cd",
-    theme_color: "#ece3cd",
+    background_color: "#0c0a09",
+    theme_color: "#0c0a09",
     icons: [
       { src: "icon-192.png", sizes: "192x192", type: "image/png" },
       { src: "icon-512.png", sizes: "512x512", type: "image/png" },

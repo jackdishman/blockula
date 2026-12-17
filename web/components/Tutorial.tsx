@@ -149,7 +149,7 @@ export function Tutorial({ state, update }: { state: TutorialState | null; updat
           return (
             <li key={t.id} className={d ? "done" : sk ? "skipped" : ""} data-task={t.id}>
               <button className="check-row" onClick={() => setOpen(expanded && open === t.id ? "" : t.id)} aria-expanded={expanded}>
-                <span className="check" aria-label={d ? "Done" : sk ? "Skipped" : undefined}>{d ? "✓" : sk ? "–" : n + 1}</span>
+                <span className="check" aria-label={d ? "Done" : sk ? "Skipped" : undefined}>{d ? "✓" : sk ? "·" : n + 1}</span>
                 <span className="grow">{t.title}</span>
                 <span className="check-chevron" aria-hidden>{expanded ? "−" : "+"}</span>
               </button>

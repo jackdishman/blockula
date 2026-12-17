@@ -15,7 +15,7 @@ const RAW = {
 
 test("the wording is the brief's", () => {
   assert.equal(GHOST_OFF, "Private transfers are not yet enabled on this network.");
-  assert.equal(GHOST_WARNING, "Not audited. Test chain only.");
+  assert.equal(GHOST_WARNING, "Ghost Mode isn't audited, so it's for test chains only.");
 });
 
 test("/api/ghost reads field by field; anything else isn't an answer", () => {

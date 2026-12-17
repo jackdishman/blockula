@@ -23,12 +23,15 @@ export const SHARE_IMAGE = {
   url: `${SHARE_SITE}/share/blockula.png`,
   width: 1200,
   height: 630,
-  alt: "The Blockula bat, black with red wings, beside the name Blockula.",
+  alt: "Count Blockula, the Blockula bat with red wings, beside the words: A post-quantum blockchain built for agents.",
 } as const;
 
 /** The project site's description for a share card: the site's own wording, as one line. */
 export const SITE_SHARE_DESCRIPTION =
-  "Make a post-quantum blockchain for you and your friends in a minute: passkey wallets, .boo names, one small node. Free and open source, for education and research.";
+  "Blockula is a post-quantum blockchain built for agents. Make a passkey wallet and send a transaction, or run a chain of your own. It is free and open source.";
+
+/** The project site's title, on its tab and its share card. */
+export const SITE_TITLE = "Blockula: a post-quantum blockchain built for agents";
 
 export interface ShareInput {
   title: string;

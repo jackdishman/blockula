@@ -11,9 +11,9 @@
 use crate::chain::{Genesis, DEFAULT_TOKEN};
 use serde_json::{json, Value};
 
-/// The palette of the explorer and the wallet: ink and paper.
-const INK: [u8; 3] = [0x17, 0x12, 0x0f];
-const PAPER: [u8; 3] = [0xec, 0xe3, 0xcd];
+/// The dark redesign's palette: the tile (#0C0A09) and the cream bat (#F1E1C3).
+const INK: [u8; 3] = [0x0c, 0x0a, 0x09];
+const PAPER: [u8; 3] = [0xf1, 0xe1, 0xc3];
 
 /// The chain's name for people: its `--name`, else its id.
 pub fn chain_name(g: &Genesis) -> String {
@@ -27,7 +27,7 @@ fn html_escape(s: &str) -> String {
 /// The card image links to every explorer show when shared: the project site's, because a crawler
 /// needs a public https URL and a node doesn't know its own (web/lib/share.ts has the same one).
 const SHARE_IMAGE: &str = "https://blockula.app/share/blockula.png";
-const SHARE_IMAGE_ALT: &str = "The Blockula bat, black with red wings, beside the name Blockula.";
+const SHARE_IMAGE_ALT: &str = "Count Blockula, the Blockula bat with red wings, beside the words: A post-quantum blockchain built for agents.";
 
 /// The Open Graph tags and X card (`summary_large_image`) for a page titled `title` (already
 /// escaped). No `og:url`: the explorer can't know the public address it is served from, and
@@ -46,7 +46,7 @@ pub fn explorer_page(template: &str, g: &Genesis) -> String {
     let name = html_escape(&chain_name(g));
     let share = share_tags(&format!("{name} Explorer"), &format!("Blocks, transactions, accounts and .boo names on {name}, a post-quantum blockchain made with Blockula."));
     let head = format!(
-        "<title>{name} Explorer</title>\n{share}\n<link rel=\"manifest\" href=\"/manifest.webmanifest\" />\n<link rel=\"apple-touch-icon\" href=\"/icon-180.png\" />\n<meta name=\"apple-mobile-web-app-title\" content=\"{name}\" />\n<meta name=\"apple-mobile-web-app-capable\" content=\"yes\" />\n<meta name=\"mobile-web-app-capable\" content=\"yes\" />\n<meta name=\"theme-color\" content=\"#17120f\" />"
+        "<title>{name} Explorer</title>\n{share}\n<link rel=\"manifest\" href=\"/manifest.webmanifest\" />\n<link rel=\"apple-touch-icon\" href=\"/icon-180.png\" />\n<meta name=\"apple-mobile-web-app-title\" content=\"{name}\" />\n<meta name=\"apple-mobile-web-app-capable\" content=\"yes\" />\n<meta name=\"mobile-web-app-capable\" content=\"yes\" />\n<meta name=\"theme-color\" content=\"#0c0a09\" />"
     );
     template.replacen("<title>Blockula Explorer</title>", &head, 1)
 }
@@ -62,8 +62,8 @@ pub fn manifest(g: &Genesis) -> Value {
         "start_url": "/",
         "scope": "/",
         "display": "standalone",
-        "background_color": "#ece3cd",
-        "theme_color": "#17120f",
+        "background_color": "#0c0a09",
+        "theme_color": "#0c0a09",
         "icons": [
             { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
             { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
@@ -277,5 +277,54 @@ mod tests {
         assert!(inside(&r, 52.0, 50.0) && inside(&l, 48.0, 50.0));
         assert!(!inside(&r, 2.0, 2.0) && !inside(&l, 98.0, 98.0));
         assert_eq!(crc32(&[b"IEND"]), 0xAE42_6082, "the IEND chunk's well-known CRC");
+    }
+}
+
+/// `WEBAUTHN_RELATED_ORIGINS`: the origins allowed to use this node's host as their passkey rpId
+/// (WebAuthn Related Origin Requests), comma-separated https origins such as
+/// `https://wallet.blockula.app`. Served at `/.well-known/webauthn`. Unset or empty: no route.
+pub fn related_origins(setting: Option<&str>) -> Option<Vec<String>> {
+    let origins: Vec<String> = setting?
+        .split(',')
+        .map(str::trim)
+        .filter(|o| !o.is_empty())
+        .filter(|o| is_https_origin(o))
+        .map(str::to_string)
+        .collect();
+    (!origins.is_empty()).then_some(origins)
+}
+
+/// `https://` followed by a host name (letters, digits, `.`, `-`), and nothing else.
+fn is_https_origin(o: &str) -> bool {
+    match o.strip_prefix("https://") {
+        Some(host) => {
+            !host.is_empty()
+                && host.len() <= 253
+                && host.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'.' || b == b'-')
+                && host.split('.').all(|l| !l.is_empty() && !l.starts_with('-') && !l.ends_with('-'))
+        }
+        None => false,
+    }
+}
+
+#[cfg(test)]
+mod related_origins_tests {
+    use super::related_origins;
+
+    #[test]
+    fn related_origins_are_https_origins_or_nothing() {
+        assert_eq!(related_origins(None), None);
+        assert_eq!(related_origins(Some("")), None);
+        assert_eq!(related_origins(Some(" , ")), None);
+        assert_eq!(related_origins(Some("https://wallet.blockula.app")), Some(vec!["https://wallet.blockula.app".into()]));
+        assert_eq!(
+            related_origins(Some(" https://a.example , https://b.example")),
+            Some(vec!["https://a.example".into(), "https://b.example".into()])
+        );
+        // Anything but a bare https origin is dropped.
+        assert_eq!(related_origins(Some("http://wallet.blockula.app")), None);
+        assert_eq!(related_origins(Some("https://wallet.blockula.app/path")), None);
+        assert_eq!(related_origins(Some("https://Wallet.blockula.app")), None);
+        assert_eq!(related_origins(Some("https://")), None);
     }
 }

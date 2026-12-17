@@ -66,7 +66,7 @@ export function ProgramActivity({ program }: { program: Program }) {
         {!activity.exhausted && <button className="btn small" onClick={activity.loadOlder} disabled={activity.busy || activity.loading}>{activity.busy ? "Reading blocks…" : "Load older transactions"}</button>}
       </div>
       <p className="card-note">
-        {activity.oldest != null && activity.newest != null ? `Searched blocks #${activity.oldest.toLocaleString("en-US")}–#${activity.newest.toLocaleString("en-US")}. ` : ""}
+        {activity.oldest != null && activity.newest != null ? `Searched blocks #${activity.oldest.toLocaleString("en-US")} to #${activity.newest.toLocaleString("en-US")}. ` : ""}
         Summaries and filters cover loaded transactions. Pending calls are from the node&apos;s latest 200 pending transactions; their fees haven&apos;t been charged.
         {activity.exhausted ? " Reached the end of this node’s available history; older blocks may be pruned." : " Load older to search further back."}
       </p>

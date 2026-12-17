@@ -111,8 +111,8 @@ test("validators show pools, stake, commission and jail", async ({ page }) => {
   await expect(app).toContainText("3,000,000FANGstaked in the active set");
   await expect(app).toContainText("of 31");
   await expect(app).not.toContainText("test chain");
-  // A chain someone launched, not a test chain: the footer says nothing about test chains.
-  await expect(page.locator("#imprint")).toHaveText("Post-quantum signatures · ML-DSA-65 · Not audited");
+  // A chain someone launched, not a test chain: the footer says nothing about test FANG.
+  await expect(page.locator("#notice")).toHaveText("This chain's FANG isn't money.");
 });
 
 test("governance lists proposals with tallies, council votes and timelock, and escapes them", async ({ page }) => {

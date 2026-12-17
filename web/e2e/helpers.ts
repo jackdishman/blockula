@@ -62,6 +62,16 @@ export const watchCsp = (page: Page) =>
   });
 export const cspViolations = (page: Page) => page.evaluate(() => (window as unknown as { __csp?: string[] }).__csp ?? []);
 
+/**
+ * Opens the header's More menu (components/Header.tsx) and returns it: Shared accounts, Stake,
+ * Devices and agents, Governance, the games, Ghost Mode and the network menu live there.
+ */
+export async function openMore(page: Page) {
+  const button = page.getByRole("button", { name: "More", exact: true });
+  if ((await button.getAttribute("aria-expanded")) !== "true") await button.click();
+  return page.locator("#wallet-more");
+}
+
 /** The wallet's non-secret hints in localStorage. */
 export const storedHint = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem("blockula.wallet") ?? "null")) as Promise<StoredHint | null>;
 

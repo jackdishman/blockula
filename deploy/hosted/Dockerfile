@@ -34,6 +34,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 COPY --from=fetch /blockula /usr/local/bin/blockula
 COPY --from=fetch /caddy /usr/local/bin/caddy
 COPY deploy/hosted/Caddyfile /etc/caddy/Caddyfile
+COPY deploy/hosted/Caddyfile.extra /etc/caddy/Caddyfile.extra
 # Stand-ins for what the entrypoint sets at run time (the rest have defaults in the file).
 RUN TLS_DOMAIN=build.invalid TLS_ACME_EMAIL=build@build.invalid \
     caddy adapt --config /etc/caddy/Caddyfile --adapter caddyfile > /dev/null

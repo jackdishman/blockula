@@ -157,6 +157,18 @@ It expects `X25519MLKEM768` when the client offers it alone or first, `X25519` w
 
 What this doesn't change: the certificate is still a classical WebPKI one (an attacker with a quantum computer at the time of the connection could impersonate the server; recorded traffic stays private), `deploy/host-validator.sh`'s validators and `deploy/launch.sh`'s public node still sit behind Fly's edge, and plain HTTP on 7070 is plain.
 
+### Another host for the wallet: related origins
+
+The wallet a node serves binds its passkeys to the host that served it (`web/lib/config.ts`, `servedConfig()`). A passkey made on one host can't be used on another, and because the passkey's PRF output derives the ML-DSA key, the same person on a new host would get a different key and account.
+
+To offer the same wallet on a second host without moving anyone's passkeys, WebAuthn Related Origin Requests let the second host use the first host's rpId:
+
+- The served wallet maps listed hosts to an rpId (`NEXT_PUBLIC_SERVED_RP_ALIASES`, default `wallet.blockula.app=demo.blockula.app`; [web/README.md](../web/README.md)). On `demo.blockula.app`, and on any chain's own host, nothing changes.
+- The node serves `GET /.well-known/webauthn` with `{"origins":[…]}` when `WEBAUTHN_RELATED_ORIGINS` lists https origins, for example `https://wallet.blockula.app`. Unset, the route is a 404.
+- Caddy can serve the second host too: `EXTRA_TLS_DOMAINS=wallet.blockula.app` (`deploy/host-chain-config.sh`) makes the entrypoint add `deploy/hosted/Caddyfile.extra`, with the same TLS settings and `/` redirected to `/wallet/`. The second host needs its DNS pointed at the machine.
+
+Browser support for related origins varies; a browser without it can't use passkeys on the second host, and the first host keeps working.
+
 ## Operations
 
 - **Hybrid and classical nodes can't peer.** A validator running a binary without this patch (for example a v0.4.x build) can't connect to the network: the other side drops its handshake (`unable to decode` on a hybrid listener, `recv too large` on a classical one), and it counts as offline. There is deliberately no fallback.

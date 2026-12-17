@@ -73,8 +73,8 @@ export interface SiteListing {
 
 /** Why `label` can't be a site's subdomain, or null. The rules of `.boo` names (sdk `bareName`), less the project's own. */
 export function siteLabelProblem(label: string): string | null {
-  if (label.length < 3 || label.length > 32) return "is 3–32 characters, like the .boo name";
-  if (!/^[a-z0-9-]+$/.test(label)) return "may only use a–z, 0–9 and '-'";
+  if (label.length < 3 || label.length > 32) return "is 3 to 32 characters, like the .boo name";
+  if (!/^[a-z0-9-]+$/.test(label)) return "may only use a to z, 0 to 9 and '-'";
   if (label.startsWith("-") || label.endsWith("-")) return "can't start or end with '-'";
   if (label.slice(2, 4) === "--") return "can't have '--' in its 3rd and 4th characters (that's how DNS spells other alphabets, xn--)";
   if (RESERVED_LABELS.has(label)) return "is one the project keeps for itself";

@@ -16,7 +16,7 @@ import { createWallet, cspViolations, expect, test, watchCsp } from "./helpers";
 import { addressOf } from "./mock-node";
 
 const F = 10n ** 9n;
-const NOTE = "FANG has no value and can't be bought; no prizes.";
+const NOTE = "FANG is a thank-you token: nobody trades it, and the table gives no prizes.";
 const OTHER = addressOf("d4".repeat(32));
 const cards = (cs: readonly number[]) => cs.map(cardLabel).join(" ");
 

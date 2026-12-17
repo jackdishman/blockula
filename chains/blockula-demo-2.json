@@ -2,7 +2,7 @@
   "name": "Blockula",
   "chain_id": "blockula-demo-2",
   "token": "FANG",
-  "description": "Blockula's demo chain: make a wallet with Face ID, take coins from the faucet, send some to a friend.",
+  "description": "Blockula's public chain: make a wallet with Face ID, get FANG from the faucet, and send some to a friend.",
   "rpc": "https://demo.blockula.app",
   "genesis_hash": "e712d9376917f0c9d10c164fa7c1a53fef7c8dc1c24100e7924037d0250f705e",
   "validators_wanted": true,

@@ -6,7 +6,7 @@
 import { actionDigest, decodeKeyGrant, encodeKeyGrant, parseFang, verifyKeyGrant, Wallet, type Action, type Tx } from "@blockula/sdk";
 import type { Page } from "@playwright/test";
 import { CHAIN_ID, GENESIS } from "./env";
-import { createWallet, cspViolations, expect, test, watchCsp } from "./helpers";
+import { createWallet, cspViolations, expect, openMore, test, watchCsp } from "./helpers";
 import { addressOf, type MockNode } from "./mock-node";
 
 const actionOf = (tx: Tx | undefined) => tx?.action as Record<string, unknown> | undefined;
@@ -38,7 +38,7 @@ const cosign = (account: string, id: number, digest: string) => `/shared/review?
 test("makes an account shared with an agent's key, after the chain's rules are spelled out", async ({ page, node }) => {
   await watchCsp(page);
   const created = await createWallet(page);
-  await page.getByRole("link", { name: "Shared", exact: true }).click();
+  await (await openMore(page)).getByRole("link", { name: /^Shared accounts/ }).click();
   await expect(page.getByRole("heading", { name: "Shared accounts" })).toBeVisible();
   const make = page.getByTestId("make-shared");
   await expect(make.getByTestId("owner-key")).toHaveCount(1);
@@ -87,7 +87,7 @@ test("makes an account shared with an agent's key, after the chain's rules are s
   // What to tell the agent names the account by its address and the MCP's tools.
   await expect(page.getByTestId("shared-agent-brief")).toContainText(`use_account with account "${created.account}"`);
   // Home says what the account is now, since Send no longer works for its owner keys.
-  await page.getByRole("link", { name: "Wallet", exact: true }).click();
+  await page.getByRole("navigation", { name: "Wallet", exact: true }).getByRole("link", { name: "Home", exact: true }).click();
   await expect(page.getByTestId("shared-banner")).toContainText("This is a 2-of-2 shared account.");
   expect(await cspViolations(page)).toEqual([]);
 });
@@ -96,7 +96,7 @@ test("proposes a payment from a shared account, and its co-sign link carries the
   const created = await createWallet(page);
   const agent = Wallet.generate();
   share(node, created.account, [{ keyId: agent.keyId, label: "claude" }], 2);
-  await page.getByRole("link", { name: "Shared", exact: true }).click();
+  await (await openMore(page)).getByRole("link", { name: /^Shared accounts/ }).click();
   await expect(page.getByTestId("shared-shape")).toHaveText("2-of-2 multisig");
   await expect(page.getByText("Nothing is waiting for approval.")).toBeVisible();
 
@@ -241,7 +241,7 @@ test("a key that co-owns another account switches to it to approve; one that doe
 
 test("joining someone's shared account makes this key's grant code for it", async ({ page }) => {
   const created = await createWallet(page);
-  await page.getByRole("link", { name: "Shared", exact: true }).click();
+  await (await openMore(page)).getByRole("link", { name: /^Shared accounts/ }).click();
   const join = page.getByTestId("your-key");
   const theirs = addressOf("5e".repeat(32));
   await join.getByLabel("The shared account's address").fill("coven.boo");

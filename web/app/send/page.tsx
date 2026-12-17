@@ -363,7 +363,7 @@ function Send() {
                 ),
               },
               { k: "From", v: <span className="mono small break">{wallet.account}</span> },
-              { k: "Fee", v: "Priced by the transaction's size and burned, not paid to anyone. This is the most it can be." },
+              { k: "Fee", v: "Set by the transaction's size and burned: nobody receives it. This is the most it can be." },
               { k: <Term k="nonce" />, v: review.tx.nonce },
             ]}
           >

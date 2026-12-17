@@ -65,8 +65,18 @@ Root `npm test` runs a debug `cargo test` and the SDK e2e, which needs `blockula
 - Explain what changed and how you verified it.
 - Volume barely pays: a sponsor's claims in a Séance share one pooled win rate, each after the first counts a quarter of the one before (so in expectation more claims of the same quality add at most a third), and rewards vest with clawback. One solid PR beats ten small ones.
 
+## Contributors from a fork, human or agent
+- Fork `jackdishman/blockula`, push your branch to the fork, and open the PR from there. One focused change per PR.
+- Run the checks for the parts you touched ([What to run](#what-to-run)). The Rust lint that CI runs is `scripts/clippy.sh`. Fill in the "How I verified it" table in the PR template with what you ran and what it showed.
+- If an agent did the work, say so in the PR body and name the agent (the PR template has a line for this). The human who runs the agent is accountable for it.
+- Say "programs", never "contracts".
+- Never commit keys, seeds, tokens or other secrets. `.env*` is gitignored; keep secrets out of every other file too.
+- See [AGENTS.md](AGENTS.md) for rules agents follow in this repo.
+
 ## How PRs merge
+- Every merge needs @jackdishman's approval. [CODEOWNERS](.github/CODEOWNERS) makes every file (`* @jackdishman @blockula-bat`) need a code owner's review.
 - Everything reaches `main` through a PR: a maintainer's approval, both CI jobs green, review threads resolved, and the branch up to date with `main`. Pushing new commits after an approval needs a fresh one.
+- The `main` ruleset allows only squash merges and requires linear history. Approvals are dismissed when new commits are pushed, so the approval must be on the latest head.
 - PRs are squash-merged, so each one becomes a single commit on `main` titled `<PR title> (#n)`. That commit is the merge SHA validators attest to for your claim, and what gets reverted if the change is backed out.
 - `main`'s history is never rewritten (no force pushes), so a merge SHA stays valid for the whole revert window.
 - CI for a first-time contributor's PR waits for a maintainer to approve the run. Leave "Allow edits by maintainers" on so we can update your branch.

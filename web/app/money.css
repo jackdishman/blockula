@@ -7,12 +7,12 @@
 .money-payee b { font-weight: 600; }
 
 /* "Why is this safe?": the node-trust explanation, folded away. */
-.money-why > summary { cursor: pointer; color: var(--ink-soft); font: 400 15px var(--caps); letter-spacing: 0.06em; width: fit-content; }
+.money-why > summary { cursor: pointer; color: var(--ink-soft); font: 400 12px/20px var(--mono); letter-spacing: 0.1em; text-transform: uppercase; width: fit-content; }
 .money-why > summary:hover { color: var(--blood); }
 .money-why > p { margin: 6px 0 0; }
 
 /* "Payments are final", right above Confirm. */
-.money-final { margin: 0; padding: 10px 14px; border: 1.5px solid var(--blood); color: var(--ink); font-size: 16px; }
+.money-final { margin: 0; padding: 10px 14px; border: 1px solid var(--red2); border-left-width: 3px; background: var(--bg2); color: var(--ink); font-size: 15px; }
 @media (max-width: 640px) {
   .money-final { padding: 6px 10px; font-size: 15px; line-height: 1.35; }
 }

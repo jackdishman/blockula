@@ -1,4 +1,4 @@
-// The project site's chain directory ("Join a chain", components/site/Chains.tsx), built from the
+// The project site's chain directory (/chains, "Explore chains", components/site/Chains.tsx), built from the
 // fixture listings in e2e/fixtures/chains (playwright.config.ts): a card per chain with its live
 // status read from its node (mocked here), the steps to become a validator filled in for it, and
 // the site's CSP letting the page read exactly the listed nodes.
@@ -38,8 +38,9 @@ async function chains(page: Page, nodes: { pizza?: Node; garden?: Node; owl?: No
 test("a card per listed chain: live or resting, with its wallet and explorer", async ({ page }) => {
   await watchCsp(page);
   await chains(page);
-  await page.goto("/");
-  await expect(page.getByRole("link", { name: "Join a chain" })).toHaveAttribute("href", "#chains");
+  await page.goto("/chains");
+  await expect(page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: "Explore chains" })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("heading", { name: "Chains you can join", level: 1 })).toBeVisible();
   const list = page.getByTestId("chain-list");
   await expect(list.locator("> li")).toHaveCount(3);
   // Sorted by name.
@@ -78,7 +79,7 @@ test("become a validator: the commands for that chain, with a copy button each",
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   await watchCsp(page);
   await chains(page);
-  await page.goto("/");
+  await page.goto("/chains");
   const pizza = page.getByTestId("chain-pizza-ledger");
   await expect(pizza.getByTestId("chain-status")).toContainText("Live");
   await pizza.getByTestId("chain-validate").click();
@@ -138,7 +139,7 @@ test("a bigger set without a faucet: ask the owner for the bond, join by stake",
       validators: { active: [{}, {}, {}, {}, {}], min_bond: "10000000000000", admission: null, churn_limit: 1, admins: [] },
     },
   });
-  await page.goto("/");
+  await page.goto("/chains");
   const owl = page.getByTestId("chain-night-shift");
   await expect(owl.getByTestId("chain-status")).toHaveText(/Live · block 4,000 · 5 validators · bond 10,000 OWL/);
   await owl.getByTestId("chain-validate").click();
@@ -156,7 +157,7 @@ test("a set of three: the admin approves; a resting chain still shows how to get
       validators: { active: [{}, {}, {}], min_bond: "50000000000", admission: null, churn_limit: 0, admins: [{ name: "pizza.boo" }] },
     },
   });
-  await page.goto("/");
+  await page.goto("/chains");
   const pizza = page.getByTestId("chain-pizza-ledger");
   await expect(pizza.getByTestId("chain-status")).toContainText("3 validators");
   await pizza.getByTestId("chain-validate").click();
@@ -171,7 +172,7 @@ test("a set of three: the admin approves; a resting chain still shows how to get
 
 test("a node that reports another chain than its listing gets no buttons", async ({ page }) => {
   await chains(page, { pizza: { status: { chain_id: "pizza-ledger", genesis_hash: "ff".repeat(32), height: 5 } }, garden: { status: { chain_id: "someone-else", genesis_hash: GARDEN.genesis, height: 5 } } });
-  await page.goto("/");
+  await page.goto("/chains");
   for (const id of ["pizza-ledger", "garden-club"]) {
     const card = page.getByTestId(`chain-${id}`);
     await expect(card.getByRole("alert")).toContainText("reports another chain");
@@ -189,7 +190,7 @@ test("the page may read the demo node and the listed nodes, nothing else (CSP co
 test("list your chain, and help build Blockula", async ({ page }) => {
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   await chains(page);
-  await page.goto("/");
+  await page.goto("/chains");
   const list = page.getByTestId("chains-list-yours");
   const href = await list.getByTestId("list-template").getAttribute("href");
   const u = new URL(href ?? "");
@@ -209,7 +210,7 @@ for (const scheme of ["light", "dark"] as const)
     await page.emulateMedia({ colorScheme: scheme });
     await page.setViewportSize({ width: 390, height: 844 });
     await chains(page);
-    await page.goto("/");
+    await page.goto("/chains");
     const pizza = page.getByTestId("chain-pizza-ledger");
     await expect(pizza.getByTestId("chain-status")).toContainText("Live");
     await pizza.getByTestId("chain-validate").click();

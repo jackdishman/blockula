@@ -221,7 +221,7 @@ test("receive: memos are public, and a payment link for print carries the addres
   const link = page.getByTestId("paylink");
   await expect(link).toContainText("/send?to=poet.boo", { timeout: 10_000 });
   await expect(page.getByRole("img", { name: "QR code: payment link to poet.boo" })).toBeVisible();
-  await expect(page.getByTestId("public-memos")).toHaveText("Payments and memos are public and permanent; anyone can send you one.");
+  await expect(page.getByTestId("public-memos")).toHaveText("Payments and memos are public; anyone can send you one.");
   // The toggle is a small box with its words beside it, inside its row (inputs are 100% wide by
   // default, and a full-width checkbox pushed the words out of the card).
   const [box, words, row] = await Promise.all([page.getByTestId("for-print").boundingBox(), page.locator(".cre-print > span").boundingBox(), page.locator(".cre-print").boundingBox()]);
@@ -271,7 +271,7 @@ test.describe("contribution pages", () => {
   });
 
   test("carry the testnet note, the bond's terms and a claim's timeline", async ({ page }) => {
-    const note = "Testnet FANG, Hunts and Soul have no value.";
+    const note = "Testnet FANG, Hunts and Soul are thank-yous: nobody trades them.";
     for (const path of ["/hunt/0", "/claim/0", "/seance/1"]) {
       await page.goto(path);
       await expect(page.getByTestId("contribution-note"), path).toHaveText(note);
@@ -308,7 +308,7 @@ test.describe("contribution pages", () => {
     await page.goto("/programs/pool");
     await page.locator("summary", { hasText: "Claim a merged PR" }).click();
     await expect(page.locator("details.action[open]")).toContainText("A bond is held until it's judged: it's returned unless validators refute the claim or the jury marks it spam.");
-    await expect(page.locator(".card-note", { hasText: "On the testnet: Testnet FANG, Hunts and Soul have no value." })).toBeVisible();
+    await expect(page.locator(".card-note", { hasText: "On the testnet: Testnet FANG, Hunts and Soul are thank-yous: nobody trades them." })).toBeVisible();
     await expect(page.locator("main")).not.toContainText("refundable bond is held");
     await page.goto("/programs/hunts");
     // Mainnet's note is the one D7 spot (lib/creators.ts): checked as that constant, not as words.

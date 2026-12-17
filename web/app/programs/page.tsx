@@ -43,7 +43,7 @@ export default function ProgramsPage() {
       <div className="programs">
         {PROGRAMS.map((p) => (
           <Link key={p.id} href={to.program(p.id)} className="card program-card">
-            <span className="tag">program · {p.id}</span>
+            <span className="label">program · {p.id}</span>
             <h2>{p.title}</h2>
             <span className="dim">{p.tagline}</span>
             <span className="figure">{figure[p.id]}</span>
@@ -61,14 +61,14 @@ export default function ProgramsPage() {
         {/* The blackjack table this wallet was built with (lib/config.ts BLACKJACK_TABLE), unless this chain pins a table: then it's under Featured below, once. */}
         {BLACKJACK_TABLE && status.data && !pinnedTable && (
           <Link href={to.blackjack()} className="card program-card" data-testid="blackjack-card">
-            <span className="tag">{COPY.nav.tag}</span>
+            <span className="label">{COPY.nav.tag}</span>
             <h2>{COPY.nav.title}</h2>
             <span className="dim">{COPY.nav.blurb}</span>
             <span className="figure">{NOTE}</span>
           </Link>
         )}
         <div className="card program-card coming">
-          <span className="tag">deploy</span>
+          <span className="label">deploy</span>
           <h2>Your program here</h2>
           <span className="dim">
             On a chain that has switched programs on, anyone can upload WebAssembly and create a program from it (`blockula program`, or the SDK). Each one gets a page like these: its record and what it holds, its methods as its deployer named them, and its transactions. In this release a deployed program is read here and called with the CLI or the SDK.
@@ -259,7 +259,7 @@ function DeployedCard({ address, pin, onMissing }: { address: string; pin?: Feat
   if (!read.data) {
     return (
       <div className="card program-card" data-testid={pin ? "featured-card" : undefined}>
-        <span className="tag">{tag}</span>
+        <span className="label">{tag}</span>
         <h2 className={pin ? undefined : "mono"}>{pin ? pin.title : shortAddress(address)}</h2>
         <span className="dim">{read.error ? `Couldn't read it: ${inertText(read.error.message, 120)}` : "Reading it…"}</span>
       </div>
@@ -287,7 +287,7 @@ function DeployedCard({ address, pin, onMissing }: { address: string; pin?: Feat
   if (pin && play) {
     return (
       <div className="card program-card play" data-testid="featured-card">
-        <span className="tag">{tag}</span>
+        <span className="label">{tag}</span>
         <h2>{pin.title}</h2>
         <span className="mono dim" title={address}>{shortAddress(address)}</span>
         <span className="dim">
@@ -305,7 +305,7 @@ function DeployedCard({ address, pin, onMissing }: { address: string; pin?: Feat
   }
   return (
     <Link href={to.deployed(address)} className="card program-card" data-testid={pin ? "featured-card" : "deployed-card"}>
-      <span className="tag">{tag}</span>
+      <span className="label">{tag}</span>
       <h2 className={pin ? undefined : "mono"}>{pin ? pin.title : shortAddress(address)}</h2>
       {pin ? (
         <>

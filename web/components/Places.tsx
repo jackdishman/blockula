@@ -10,7 +10,7 @@ import { SITE_URL, walletOf } from "@/lib/site";
 export function Places({ here, node = "", label }: { here: "site" | "wallet"; node?: string; label?: string }) {
   const current = { "aria-current": "page" } as const;
   return (
-    <div className="places" role="navigation" aria-label={here === "site" ? "Blockula, and its demo chain" : "This chain's apps, and Blockula"} data-testid="places">
+    <div className="places" role="navigation" aria-label={here === "site" ? "Blockula, and its public chain" : "This chain's apps, and Blockula"} data-testid="places">
       <a href={here === "site" ? "/" : `${SITE_URL}/`} {...(here === "site" ? current : {})}>
         {here === "site" ? "blockula.app" : "‹ blockula.app"}
       </a>

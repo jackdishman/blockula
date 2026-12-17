@@ -79,7 +79,7 @@ export function Flow({ params, fees, faucet, blockMs }: { params?: ParamsView; f
         <div className="flow-box burn" data-testid="flow-burn">
           <b>Burned</b>
           <span className="dim small">
-            Every transaction&apos;s base fee, priced per byte. Opening a new account burns {creation && /^\d+$/.test(creation) ? displayFang(creation) : "a creation fee"} more.
+            Every transaction&apos;s base fee, charged per byte. Opening a new account burns {creation && /^\d+$/.test(creation) ? displayFang(creation) : "a creation fee"} more.
           </span>
         </div>
         <div className="flow-box">
@@ -91,7 +91,7 @@ export function Flow({ params, fees, faucet, blockMs }: { params?: ParamsView; f
           <span className="dim small">Stake comes back {unbonding && ms ? `${blocksToHuman(unbonding, ms)} after you unstake` : "after an unbonding period"}; votes lock for a while too.</span>
         </div>
       </div>
-      <figcaption className="dim small">It has no value by design: it only prices spam. Nobody sells it, buys it or gets paid in it.</figcaption>
+      <figcaption className="dim small">It is a thank-you by design: its fees only keep spam out, and nobody trades it or gets paid in it.</figcaption>
     </figure>
   );
 }

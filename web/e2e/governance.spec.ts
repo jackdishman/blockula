@@ -5,7 +5,7 @@
 import { parseFang, proposalDigest, type ProposalKind, type Tx } from "@blockula/sdk";
 import { RPC } from "./env";
 import { addressOf } from "./mock-node";
-import { createWallet, cspViolations, expect, test, watchCsp } from "./helpers";
+import { createWallet, cspViolations, expect, openMore, test, watchCsp } from "./helpers";
 
 const FANG = 10n ** 9n;
 
@@ -42,7 +42,7 @@ test("lists proposals and votes with conviction", async ({ page, node }) => {
   ];
   await watchCsp(page);
   await createWallet(page);
-  await page.getByRole("link", { name: "Governance", exact: true }).click();
+  await (await openMore(page)).getByRole("link", { name: "Governance", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Governance" })).toBeVisible();
 
   const open = page.getByTestId("proposal").filter({ hasText: "Raise the active set to 40" });
@@ -122,7 +122,7 @@ test("releases vote locks once one has ended, not before", async ({ page, node }
   const zero = { amount: { drops: "0", display: "0 FANG" }, weight: { drops: "0", display: "0 FANG" } };
   const ends = node.height + 4;
   node.proposals = [{ id: 3, title: "Short vote", url: "", kind: { type: "param_change", key: "max_validators", value: "40" }, summary: "", proposer: { address: addressOf("66".repeat(32)), name: null }, deposit: "0", status: "voting", created_at: node.height - 1, voting_end: ends, execute_at: null, supermajority: false, ayes: zero, nays: zero, voters: 0, council: [], tally: null, outcome: "" }];
-  await page.getByRole("link", { name: "Governance", exact: true }).click();
+  await (await openMore(page)).getByRole("link", { name: "Governance", exact: true }).click();
   const card = page.getByTestId("proposal").filter({ hasText: "Short vote" });
   await expect(page.getByTestId("locks-hint")).toHaveText("You have no vote locks to release.");
   await expect(page.getByRole("button", { name: "Release expired locks" })).toBeDisabled();
@@ -160,13 +160,13 @@ test("keeps Release on, and claims nothing, when the account can't be read", asy
 test("explains when the network has no governance yet", async ({ page, node }) => {
   node.governance = false;
   await createWallet(page);
-  await page.getByRole("link", { name: "Governance", exact: true }).click();
+  await (await openMore(page)).getByRole("link", { name: "Governance", exact: true }).click();
   await expect(page.getByText("On-chain governance isn't active on this network yet.", { exact: false })).toBeVisible();
 });
 
-test("the testnet footer says it's for test chains", async ({ page }) => {
+test("the testnet footer says it's experimental and unaudited", async ({ page }) => {
   await page.goto("/welcome");
-  await expect(page.getByTestId("imprint-note")).toHaveText("Not audited. For test chains only.");
+  await expect(page.getByTestId("imprint-note")).toHaveText("Experimental software. No third-party security audit.");
 });
 
 // Round 3 (gap-7-6, the R1 reviewer's PoC): a node that keeps a proposal's kind, title and link true
@@ -182,7 +182,7 @@ test("a proposal card says what the vote binds, whatever the node's summary says
     { ...base, id: 9, title: "Big id", kind: { type: "distribution", distribution_id: 2 ** 60, merkle_root: "ab".repeat(32), total: "5", claim_until: 50 }, summary: "distribute 5 drops" },
   ];
   await createWallet(page);
-  await page.getByRole("link", { name: "Governance", exact: true }).click();
+  await (await openMore(page)).getByRole("link", { name: "Governance", exact: true }).click();
   const garden = page.getByTestId("proposal").filter({ hasText: "Community garden" });
   await expect(garden.getByTestId("proposal-does")).toHaveText(`Pay 10,000,000 FANG from the treasury to ${mallory}`);
   await expect(garden).not.toContainText("garlic");

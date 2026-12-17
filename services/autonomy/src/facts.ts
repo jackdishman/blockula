@@ -66,7 +66,7 @@ export interface FactPack {
     chainId: string;
     genesisHash: string;
     height: number;
-    facts: { activeValidators?: ChainFact; active7d?: ChainFact; openHunts?: ChainFact; protocolVersion?: ChainFact };
+    facts: { activeValidators?: ChainFact; active7d?: ChainFact; active1d?: ChainFact; openHunts?: ChainFact; protocolVersion?: ChainFact };
   } | null;
   repo: { latestVersion: string | null; docs: string[] };
   /** What couldn't be read. A fact that is missing here is missing from every draft. */
@@ -76,9 +76,45 @@ export interface FactPack {
 const CHAIN_FACTS: Record<keyof NonNullable<FactPack["chain"]>["facts"], { endpoint: ReadEndpoint; path: string }> = {
   activeValidators: { endpoint: "/api/validators", path: "active.length" },
   active7d: { endpoint: "/api/status", path: "pulse.active_7d" },
+  active1d: { endpoint: "/api/status", path: "pulse.active_1d" },
   openHunts: { endpoint: "/api/hunts?status=open&limit=500", path: "hunts.length" },
   protocolVersion: { endpoint: "/api/status", path: "protocol_version" },
 };
+
+/** The pulse window a count at `path` in `/api/status` is over (`pulse.active_7d` is the `7d` window's), or `null`. */
+export function pulseWindowOf(path: string): string | null {
+  return /^pulse\.active_(\w+)$/.exec(path)?.[1] ?? null;
+}
+
+/**
+ * Why a node's pulse count over the window `label` isn't over the whole window, or `null` when it
+ * is. A node counts a window only over the history it holds (`history_from`): one that pruned or
+ * fast-synced into the window says `complete: false`, and two such nodes can disagree, or agree by
+ * chance. A status that lists no windows, or not this one, isn't whole either.
+ */
+export function pulseWindowGap(status: unknown, label: string): string | null {
+  if (status === undefined) return "its status wasn't read";
+  const windows = pick(status, "pulse.windows");
+  const entry = Array.isArray(windows) ? windows.find((w) => pick(w, "window") === label) : undefined;
+  if (entry === undefined) return "not listed in its pulse";
+  if (pick(entry, "complete") === true) return null;
+  const from = pick(status, "history_from");
+  return `history_from ${typeof from === "number" ? from : "unknown"}`;
+}
+
+/**
+ * The accounts a node's pulse leaves out as bots (`--pulse-exclude`, resolved: `pulse.bots`), by
+ * address, sorted and without repeats, or `null` when it has no such list. A node that serves a
+ * pulse serves `bots` with it (`[]` when it leaves none out: `node/src/pulse.rs`), so a missing
+ * list, or an entry without an address, isn't an answer this package understands.
+ */
+export function pulseBots(status: unknown): string[] | null {
+  const bots = pick(status, "pulse.bots");
+  if (!Array.isArray(bots)) return null;
+  const addresses = bots.map((b) => pick(b, "address"));
+  if (!addresses.every((a): a is string => typeof a === "string" && /^[a-z]{1,16}1[02-9ac-hj-np-z]{6,}$/.test(a))) return null;
+  return [...new Set(addresses)].sort();
+}
 
 /** The doc paths drafts may point at. */
 export const DOC_PATHS = ["CHANGELOG.md", "docs/BECOME-A-VALIDATOR.md", "docs/REFERENCE.md", "docs/PLAYGROUND.md", "docs/RUN-A-NODE.md"] as const;
@@ -100,8 +136,12 @@ export function readRepoFacts(root: string): FactPack["repo"] {
   return { latestVersion: existsSync(changelog) ? latestVersion(readFileSync(changelog, "utf8")) : null, docs: DOC_PATHS.filter((p) => existsSync(repoPath(root, p))) };
 }
 
-/** Builds the fact pack from one node and the repository. A node that fails or is on another chain leaves `chain` null. */
-export async function buildFactPack(node: NodeClient, opts: { chainId: string; repoRoot: string; now?: number }): Promise<FactPack> {
+/**
+ * Builds the fact pack from one node and the repository. A node that fails or is on another chain
+ * leaves `chain` null. `second`, the other node the fact check reads, is asked only whether it
+ * holds the pulse windows whole: a count goes in only when both nodes do.
+ */
+export async function buildFactPack(node: NodeClient, opts: { chainId: string; repoRoot: string; now?: number; second?: NodeClient }): Promise<FactPack> {
   const errors: string[] = [];
   const pack: FactPack = { at: opts.now ?? Date.now(), chain: null, repo: readRepoFacts(opts.repoRoot), errors };
   if (pack.repo.latestVersion === null) errors.push("CHANGELOG.md has no version heading");
@@ -132,6 +172,29 @@ export async function buildFactPack(node: NodeClient, opts: { chainId: string; r
     } catch (e) {
       errors.push((e as Error).message);
     }
+  }
+  // A pulse count over less than its window, on this node or the second, isn't a fact. Without the week's, the day's stands in.
+  const holders: [NodeClient, unknown][] = [[node, status]];
+  if (opts.second !== undefined) {
+    let other: unknown;
+    try {
+      other = await opts.second.get("/api/status");
+    } catch (e) {
+      errors.push((e as Error).message);
+    }
+    holders.push([opts.second, other]);
+  }
+  const facts = pack.chain.facts;
+  for (const [name, label] of [["active1d", "1d"], ["active7d", "7d"]] as const) {
+    if (facts[name] === undefined) continue;
+    const short = holders.flatMap(([n, s]) => {
+      const gap = pulseWindowGap(s, label);
+      return gap === null ? [] : [`${n.name}'s ${label} pulse window is incomplete (${gap})`];
+    });
+    if (short.length === 0) continue;
+    delete facts[name];
+    const then = name === "active1d" ? "" : facts.active1d === undefined ? ", and there is no pulse draft" : ", and the pulse draft counts the past day";
+    errors.push(`${short.join(" and ")}: its count isn't used${then}`);
   }
   return pack;
 }

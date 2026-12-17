@@ -76,7 +76,7 @@ test("Start is a task list with this node's commands, and hides what a fresh cha
   // A fresh chain has no Hunts and no pool: their nav links go; the pages stay.
   await expect(page.locator('nav a[href="#/hunts"]')).toBeHidden();
   await expect(page.locator('nav a[href="#/contribute"]')).toBeHidden();
-  await expect(page.locator('nav a[href="#/start"]')).toHaveAttribute("aria-current", "");
+  await expect(page.locator('nav a[href="#/start"]')).toHaveAttribute("aria-current", "page");
   await expect(app).not.toContainText(/testnet|mainnet/i);
   expect(errors).toEqual([]);
 });
@@ -122,7 +122,7 @@ test("a friend's invite link welcomes them with a wallet, coins and the join com
   await expect(welcome.locator("h1")).toHaveText("You've been invited to Jack in the Block");
   await expect(welcome).toContainText(`blockula wallet new --rpc ${ORIGIN}\nblockula wallet faucet --rpc ${ORIGIN}`);
   await expect(welcome).toContainText(`blockula join --genesis ${ORIGIN} --genesis-hash ${HASH} --home ~/.blockula/jack-in-the-block`);
-  await expect(welcome).toContainText("Its JACK has no value");
+  await expect(welcome).toContainText("Its JACK isn't money");
 });
 
 test("a chain without a faucet says to ask for coins", async ({ page }) => {
@@ -152,7 +152,7 @@ test("Learn draws the chain's tokenomics from its parameters", async ({ page }) 
   await expect(tok).toContainText("contribution pool: 20%");
   await expect(tok).toContainText("treasury: 10%");
   await expect(tok).toContainText("100 JACK");
-  await expect(tok).toContainText("This chain's JACK has no value; it only prices spam.");
+  await expect(tok).toContainText("This chain's JACK isn't money: it only makes spam cost something.");
   // No Hunts on this chain: Learn doesn't send people to them.
   await expect(page.locator("#app")).not.toContainText("Useful work can be paid");
 });

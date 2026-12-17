@@ -1,0 +1,44 @@
+# Appended to the Caddyfile by deploy/entrypoint.sh when EXTRA_TLS_DOMAINS names more host
+# names, comma-separated, such as wallet.blockula.app. EXTRA_TLS_SITES is those names as site
+# addresses (https://wallet.blockula.app). Without EXTRA_TLS_DOMAINS this file isn't used.
+# Same TLS settings as TLS_DOMAIN's site; / redirects to /wallet/, and everything else, the
+# wallet and the API, is proxied to the node as for TLS_DOMAIN.
+{$EXTRA_TLS_SITES} {
+	tls {
+		protocols tls1.2 tls1.3
+		# Preference order. The hybrid group first; the rest are Caddy's classical defaults, so a
+		# client without X25519 (some FIPS builds) still connects.
+		curves x25519mlkem768 x25519 secp256r1 secp384r1
+		# TLS-ALPN-01 only, on this listener: port 80 isn't Caddy's, and neither is 443 inside
+		# the machine (Caddy isn't root), so the challenge's port is named, not left to follow
+		# https_port.
+		issuer acme {
+			disable_http_challenge
+			alt_tlsalpn_port {$TLS_INTERNAL_PORT:8443}
+		}
+	}
+
+	# A transaction is at most 2 MiB + 64 KiB (MAX_TX_BODY_BYTES); the node enforces that itself.
+	# The wallet is what this host is for: / goes to it.
+	redir / /wallet/
+
+	request_body {
+		max_size 4MB
+	}
+
+	reverse_proxy {$TLS_UPSTREAM:127.0.0.1:7070} {
+		# The node limits by this header (--client-ip-header fly-client-ip). Fly's HTTP handler
+		# set it on 443 before; here it's the address from the PROXY header, replacing whatever
+		# the client sent. (Setting replaces; a `-Fly-Client-IP` beside it would run after the
+		# set and leave the node with no header at all.)
+		header_up Fly-Client-IP {remote_host}
+		# /api/sync answers up to 32 MiB: streamed, never buffered.
+		flush_interval -1
+		transport http {
+			dial_timeout 5s
+			# Above the node's own 30 s, so the node's answer is the one a slow request gets.
+			read_timeout 90s
+			write_timeout 90s
+		}
+	}
+}

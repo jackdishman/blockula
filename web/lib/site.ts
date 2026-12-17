@@ -13,6 +13,19 @@ export const X_ACCOUNT = "BlockulaChain";
 /** Its profile: the site's nav and footer, the wallet's landing page, README.md and SUPPORT.md link it. */
 export const X_URL = `https://x.com/${X_ACCOUNT}`;
 
+/**
+ * The wallet every "make a wallet" link on the project site opens: the one Blockula's public chain
+ * serves. A separate PR adds wallet.blockula.app; this constant switches to it then, and every
+ * wallet link on the site follows. The host is never shown as text.
+ */
+export const WALLET_URL = "https://demo.blockula.app/wallet/";
+
+/** The repository, and its docs folder (linked from the site and the wallet's footer). */
+export const REPO_URL = "https://github.com/jackdishman/blockula";
+export const DOCS_URL = `${REPO_URL}/tree/main/docs`;
+/** One file in the repo, on GitHub (`docs/CREATE.md`). */
+export const repoFile = (path: string) => `${REPO_URL}/blob/main/${path}`;
+
 /** This machine: `localhost`, 127.x, `[::1]`. */
 const LOCAL_HOST = /^(localhost|127(\.\d{1,3}){3}|\[::1\])$/i;
 
@@ -40,7 +53,7 @@ export type NodeAddress = { url: string; error?: undefined } | { url?: undefined
 export function nodeAddress(input: string): NodeAddress {
   const s = input.trim();
   if (!s) return { error: "Paste the address your friend sent you." };
-  if (/\s/.test(s)) return { error: "That has spaces in it. Paste just the address, like https://chain.example." };
+  if (/\s/.test(s)) return { error: "That has spaces in it. Paste just the address, like https://your-chain.org." };
   let raw = s;
   if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(raw)) {
     // No scheme: https, except on this machine or a private network, where nodes speak plain http.
@@ -51,11 +64,11 @@ export function nodeAddress(input: string): NodeAddress {
   try {
     u = new URL(raw);
   } catch {
-    return { error: "That isn't a web address. It should look like https://chain.example." };
+    return { error: "That isn't a web address. It should look like https://your-chain.org." };
   }
   if (!/^https?:$/.test(u.protocol)) return { error: "A node's address starts with https://." };
   if (u.username || u.password) return { error: "That address has a password in it. Ask your friend for the plain one." };
-  if (!u.hostname || !/^[a-z0-9.\-[\]:]+$/i.test(u.hostname)) return { error: "That isn't a web address. It should look like https://chain.example." };
+  if (!u.hostname || !/^[a-z0-9.\-[\]:]+$/i.test(u.hostname)) return { error: "That isn't a web address. It should look like https://your-chain.org." };
   if (u.protocol === "http:" && !isPrivateHost(u.hostname))
     return { error: "That address uses plain http://. Only https:// works across the internet (http:// is for this computer or a private network)." };
   // A link into the node means the node: drop the app's own path, the query and the fragment.

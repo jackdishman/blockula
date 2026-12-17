@@ -736,7 +736,7 @@ function strings(v, out = []) {
 const BANNED = /\b(contracts?|casinos?|jackpots?|cash|demo|example|mainnet|win(ning)? money|real money)\b/i;
 
 test("the note is on every page's copy, word for word", () => {
-  assert.equal(NOTE, "FANG has no value and can't be bought; no prizes.");
+  assert.equal(NOTE, "FANG is a thank-you token: nobody trades it, and the table gives no prizes.");
   assert.equal(COPY.note, NOTE);
   assert.ok(COPY.share.description.endsWith(NOTE));
   assert.ok(rulesText(DEFAULT_LIMITS)[0].body[0].includes(NOTE));

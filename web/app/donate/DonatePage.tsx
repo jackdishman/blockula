@@ -194,7 +194,7 @@ function Donate() {
     <main className="narrow stack-lg">
       <Link href="/" className="back">← Home</Link>
       <h1>Donate</h1>
-      <p className="m0">Donate USDC on Base to help pay for hosting. Linked accounts get {chainUnit()} as a thank-you. {chainUnit()} has no value.</p>
+      <p className="m0">Donate USDC on Base to help pay for hosting. Linked accounts get {chainUnit()} as a thank-you, and nobody trades it.</p>
 
       {statusError && !status && <p className="warn m0" data-testid="donate-unreachable">{statusError}</p>}
       {otherChain && <p className="warn m0" data-testid="donate-other-chain">The donation service is for another chain than this wallet&apos;s, so nothing can be linked from here.</p>}

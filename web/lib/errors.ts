@@ -41,7 +41,7 @@ export function friendly(e: unknown): string {
     [/no stake with/, "You don't have stake with that validator."],
     [/invalid FANG amount/, "Enter an amount like 1 or 0.5 (up to 9 decimal places)."],
     [/names must be 3/, "Names must be 3 to 32 characters."],
-    [/names may only use/, "Names can only use a–z, 0–9 and dashes."],
+    [/names may only use/, "Names can only use a to z, 0 to 9 and dashes."],
     [/names can't start or end/, "Names can't start or end with a dash."],
     [/still pending/, "Sent, but the network hasn't confirmed it yet. Check your activity before sending again: it may still go through."],
     [/was dropped by this node without running/, "Your node dropped this transaction before running it, so nothing was charged, but another node may still include it for a few minutes. Check your activity before sending again."],

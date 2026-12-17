@@ -3,7 +3,7 @@
 import { isAddress, Wallet } from "@blockula/sdk";
 import { createPasskeyKeys, unlockPasskeyKeys } from "@blockula/sdk/passkey";
 import type { PinnedClient } from "./chain";
-import { localKeysAllowed, RP_ID, rpIdProblem } from "./config";
+import { localKeysAllowed, RP_ID, rpIdProblem, SERVED, servedRpAlias, servedRpId } from "./config";
 import { CHECK_CANCELLED } from "./errors";
 import { offerPasskeyPrf } from "./ghost/keyring";
 import { b64url, fromB64url, type Hint } from "./session";
@@ -20,7 +20,8 @@ function walletRpId(): string {
   if (problem) throw new Error(`This mainnet wallet is misconfigured (${problem}), so it won't create or open passkeys. Mainnet passkeys must belong to a domain the project owns.`);
   const host = window.location.hostname;
   if (DEV_HOSTS.includes(host)) return host;
-  if (host !== RP_ID) {
+  // A served wallet's listed alias host (wallet.blockula.app for demo.blockula.app) shares RP_ID.
+  if (host !== RP_ID && !(SERVED && servedRpAlias(host) && servedRpId(host) === RP_ID)) {
     throw new Error(`Passkey wallets live at https://${RP_ID}. A wallet made here (${host}) couldn't be opened anywhere else, so open the wallet at ${RP_ID} instead.`);
   }
   return RP_ID;

@@ -76,7 +76,7 @@ test("shield, a private send to a .boo name by its fingerprint, and unshield", a
   await alice.page.getByRole("link", { name: "Receive", exact: true }).first().click();
   const receive = alice.page.getByTestId("private-receive");
   // Once, on a test chain: the one-line warning.
-  await expect(receive.getByTestId("ghost-warning")).toHaveText(/Not audited\. Test chain only\./);
+  await expect(receive.getByTestId("ghost-warning")).toHaveText(/Ghost Mode isn't audited, so it's for test chains only\./);
   await receive.getByRole("button", { name: "Got it" }).click();
   await expect(receive.getByTestId("ghost-warning")).toHaveCount(0);
   await receive.getByTestId("publish-start").click();

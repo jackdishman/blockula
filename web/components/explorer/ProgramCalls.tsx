@@ -95,7 +95,7 @@ export function ProgramCalls({ address, shownDigest, only }: { address: string; 
           Your node reports another version digest for this program (<span className="mono break">{info.version_digest}</span>) than the record on this page. Reload the page before you call it.
         </p>
       )}
-      {views.length > 0 && <span className="tag">views: reads, signed out too</span>}
+      {views.length > 0 && <span className="label">views: reads, signed out too</span>}
       {views.map((v) => (
         <details key={v.method} className="action" data-testid="program-view">
           <summary>
@@ -104,7 +104,7 @@ export function ProgramCalls({ address, shownDigest, only }: { address: string; 
           <ViewForm spec={v} prefix={prefix} me={me} />
         </details>
       ))}
-      {calls.length > 0 && <span className="tag">calls: signed transactions</span>}
+      {calls.length > 0 && <span className="label">calls: signed transactions</span>}
       {calls.map((c) => (
         <details key={c.method} className="action" data-testid="program-call">
           <summary>
@@ -251,7 +251,7 @@ function ShownView({ s }: { s: Shown }) {
 
 /** What a method returned, decoded by its declared type, as the program's claim. */
 function Returned({ type, hex, prefix }: { type: ProgramType | null; hex: string; prefix: string }) {
-  if (type === null) return <span className="dim">nothing (it returns nothing)</span>;
+  if (type === null) return <span className="dim">nothing (it gives nothing back)</span>;
   const r = readReturn(type, hex, prefix);
   if (!r.ok) return <span className="warn">bytes that aren&apos;t a {typeText(type)}: {r.problem}</span>;
   return <ShownView s={shownValue(type, r.value, chainUnit())} />;
@@ -307,7 +307,7 @@ function ViewForm({ spec, prefix, me }: { spec: ProgramViewSpec; prefix: string;
           {result.ok ? (
             <>
               <span className="eyebrow">
-                What it returned · <Term k="program_claim">the program&apos;s claim</Term>
+                What it gave back · <Term k="program_claim">the program&apos;s claim</Term>
               </span>
               <div data-testid="view-value">
                 <Returned type={spec.returns} hex={result.return_data ?? ""} prefix={prefix} />
@@ -315,7 +315,7 @@ function ViewForm({ spec, prefix, me }: { spec: ProgramViewSpec; prefix: string;
             </>
           ) : (
             <>
-              <span className="eyebrow">It didn&apos;t return</span>
+              <span className="eyebrow">It didn&apos;t finish</span>
               <p className="m0" data-testid="view-failed">
                 {outcomeWords(result.outcome)}.
               </p>
@@ -327,7 +327,7 @@ function ViewForm({ spec, prefix, me }: { spec: ProgramViewSpec; prefix: string;
             </>
           )}
           <span className="dim small">
-            As of block #{result.height.toLocaleString("en-US")}, {result.fuel_used.toLocaleString("en-US")} fuel. The chain checks nothing a program returns.
+            As of block #{result.height.toLocaleString("en-US")}, {result.fuel_used.toLocaleString("en-US")} fuel. The chain checks nothing a program gives back.
           </span>
           {result.ok && (
             <details className="raw">
@@ -492,9 +492,9 @@ function CallForm({ spec, info, caller, prefix, me, stale, preset }: { spec: Pro
       <div className="grid-2">
         {spec.payable && (
           <label className="field">
-            <span>Value (optional)</span>
+            <span>Amount sent with the call (optional)</span>
             <div className="suffix-input">
-              <input value={String(form.draft.value ?? "")} onChange={(e) => form.set("value", e.target.value)} inputMode="decimal" placeholder="0" aria-label="Value" />
+              <input value={String(form.draft.value ?? "")} onChange={(e) => form.set("value", e.target.value)} inputMode="decimal" placeholder="0" aria-label="Amount sent with the call" />
               <span className="suffix">{chainUnit()}</span>
             </div>
             <span className="dim small">FANG sent to the program with the call: it&apos;s payable.</span>
@@ -677,7 +677,7 @@ function CallOutcome({ spec, sent, prefix, back }: { spec: ProgramCallSpec; sent
           {sent.receipt && (
             <>
               <dt>
-                <Term k="program_claim">Returned</Term>
+                <Term k="program_claim">Output</Term>
               </dt>
               <dd data-testid="call-returned">
                 {returned ? <Returned type={spec.returns} hex={returned.data} prefix={prefix} /> : <span className="dim">nothing in its receipt</span>}

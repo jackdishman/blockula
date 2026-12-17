@@ -183,13 +183,13 @@ export const PROGRAMS: NativeProgram[] = [
     title: "Names",
     tagline: "Human-readable .boo names that point to accounts, registered a year at a time.",
     term: "name",
-    reads: [{ path: "/api/name/{name}", what: "status (active, grace, reserved, available), owner, expiry, a pending offer, prices" }],
+    reads: [{ path: "/api/name/{name}", what: "status (active, grace, reserved, available), owner, expiry, a pending offer, costs" }],
     calls: ["register_name", "renew_name", "transfer_name", "release_name"],
     actions: [
       {
         kind: "register_name",
         title: "Register a name",
-        blurb: "Claim a .boo name for this account for a year. Shorter names cost more because they're scarcer; the price goes to the treasury.",
+        blurb: "Claim a .boo name for this account for a year. Shorter names cost more because they're scarcer; the cost goes to the treasury.",
         who: "owner keys",
         ownerOnly: true,
         params: [{ key: "name", label: "Name", type: "name", placeholder: "ghoul" }],
@@ -538,7 +538,7 @@ export function deployedProgram(v: DeployedProgramView): DeployedProgram {
     reads: [
       { path: `/api/program/${v.address}`, what: "its record: creator, code and interface hashes, version digest, balance, storage totals, methods" },
       { path: `/api/program/${v.address}/storage`, what: "its storage, a page at a time" },
-      { path: `POST /api/program/${v.address}/view`, what: "what a view method returns, run on the node" },
+      { path: `POST /api/program/${v.address}/view`, what: "what a view method gives back, run on the node" },
       { path: v.proof_path, what: "its record with a Merkle proof against the state root" },
     ],
     calls: methods.filter((m) => m.kind === "call").map((m) => inertText(m.untrusted_name)),

@@ -23,7 +23,7 @@ import { XGuard } from "./xguard.js";
 
 export interface AutonomyConfig {
   chainId: string;
-  /** The nodes the fact check reads. The first also fills the fact pack. Fewer than two fails every chain claim. */
+  /** The nodes the fact check reads. The first also fills the fact pack, and the second says which pulse windows it holds whole. Fewer than two fails every chain claim. */
   nodes: string[];
   base: { chainId: number; rpcs: string[]; treasury: string; usdc: string; confirmations: number };
   post: { addressAllowlist: string[] };
@@ -160,8 +160,8 @@ export async function runShadow(deps: ShadowDeps): Promise<ShadowReport> {
     log.append("budget", budgetJson(budget) as unknown as AuditData);
   }
 
-  // 3. The fact pack and the drafts.
-  const factPack: FactPack = deps.nodes.length === 0 ? { at: now, chain: null, repo: readRepoFacts(deps.repoRoot), errors: ["no node is configured"] } : await buildFactPack(deps.nodes[0], { chainId: config.chainId, repoRoot: deps.repoRoot, now });
+  // 3. The fact pack and the drafts. The second node only says whether it holds the pulse windows whole.
+  const factPack: FactPack = deps.nodes.length === 0 ? { at: now, chain: null, repo: readRepoFacts(deps.repoRoot), errors: ["no node is configured"] } : await buildFactPack(deps.nodes[0], { chainId: config.chainId, repoRoot: deps.repoRoot, now, second: deps.nodes[1] });
   log.append("fact_pack", factPack as unknown as AuditData);
 
   // 4. Lint and fact-check each draft, and ask the guard. The guard refuses: shadow.

@@ -118,7 +118,7 @@ export default function GuestbookPage() {
             <b>From an agent.</b> Ask your agent (Claude with the Blockula MCP, say) to send {GUESTBOOK_AMOUNT} {chainUnit()} to {NAME} with a memo saying hello.
           </li>
         </ol>
-        <p className="card-note">Memos are public and permanent. Don&apos;t write anything you wouldn&apos;t want everyone to read forever.</p>
+        <p className="card-note">Memos are public. Don&apos;t write anything you wouldn&apos;t want everyone to read forever.</p>
       </Section>
       )}
 
@@ -220,7 +220,7 @@ function SignProgram({ program }: { program: GuestbookProgram }) {
         </li>
       </ol>
       <p className="card-note">
-        Memos are public and permanent: the program has no way to change or remove an entry, and nobody can upgrade it. Don&apos;t write anything you wouldn&apos;t want everyone to read forever. A plain payment to {NAME} still reaches it, but isn&apos;t written in the book.
+        Memos are public. The program has no way to change or remove an entry, and nobody can upgrade it. Don&apos;t write anything you wouldn&apos;t want everyone to read forever. A plain payment to {NAME} still reaches it, but isn&apos;t written in the book.
       </p>
     </Section>
   );
@@ -252,7 +252,7 @@ function EntryRow({ e, who, me, head, blockMs }: { e: BookEntry; who: Label; me:
           <span>#{e.index.toLocaleString("en-US")}</span>
           <span>{ageOf(e.height, head, blockMs)}</span>
           <Link href={to.block(e.height)}>block #{e.height.toLocaleString("en-US")}</Link>
-          {e.imported && <span className="tag" data-testid="entry-imported">imported</span>}
+          {e.imported && <span className="label" data-testid="entry-imported">imported</span>}
         </div>
       </div>
       <div className="person-balance">

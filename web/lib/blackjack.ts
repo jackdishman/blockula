@@ -622,7 +622,7 @@ export function cardsText(cards: readonly number[]): string {
 
 /** A hand's total as a number with "soft" when an ace counts 11. */
 export function totalText(cards: readonly number[]): string {
-  if (!cards.length) return "–";
+  if (!cards.length) return "·";
   const t = total(cards);
   return t.soft ? `soft ${t.total}` : `${t.total}`;
 }

@@ -538,6 +538,29 @@ pub(crate) fn base64(bytes: &[u8]) -> String {
     out
 }
 
+/// `GET /.well-known/webauthn`: the origins that may use this host as their passkey rpId
+/// (`{"origins":[…]}`, from `WEBAUTHN_RELATED_ORIGINS`), so the wallet served on another host can
+/// keep using passkeys made here. 404 when the setting is unset or names no https origin.
+async fn webauthn_related_origins() -> Response {
+    webauthn_response(std::env::var("WEBAUTHN_RELATED_ORIGINS").ok().as_deref())
+}
+
+/// The answer for a `WEBAUTHN_RELATED_ORIGINS` setting.
+fn webauthn_response(setting: Option<&str>) -> Response {
+    match crate::webapp::related_origins(setting) {
+        Some(origins) => (
+            [
+                (axum::http::header::CONTENT_TYPE, "application/json"),
+                (axum::http::header::CACHE_CONTROL, "public, max-age=3600"),
+                (axum::http::header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            ],
+            json!({ "origins": origins }).to_string(),
+        )
+            .into_response(),
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
 /// The explorer's backdrop script, which the explorer's own script loads.
 async fn haunt_js() -> Response {
     use axum::http::header;
@@ -689,6 +712,8 @@ pub fn router(node: Node) -> Router {
         .route("/icon-192.png", get(|| std::future::ready(icon(192))))
         .route("/icon-512.png", get(|| std::future::ready(icon(512))))
         .route("/haunt.js", get(haunt_js))
+        // WebAuthn Related Origin Requests: only when WEBAUTHN_RELATED_ORIGINS names origins.
+        .route("/.well-known/webauthn", get(webauthn_related_origins))
         .route("/api/status", get(status))
         .route("/api/blocks", get(blocks))
         .route("/api/block/{id}", get(block))
@@ -4623,5 +4648,31 @@ mod http_tests {
         let (s, below, _) = call(&n, "GET", &format!("/api/account/{}/txs?before=15.0", alice.address()), None, "127.0.0.1:1").await;
         assert_eq!((s, below["txs"].as_array().map(Vec::len), below["next"].is_null()), (StatusCode::OK, Some(0), true), "{below}");
         std::fs::remove_dir_all(root).ok();
+    }
+
+
+
+    #[tokio::test]
+    async fn well_known_webauthn_lists_related_origins_only_when_configured() {
+        async fn parts(res: Response) -> (StatusCode, Option<String>, String) {
+            let status = res.status();
+            let ct = res.headers().get(axum::http::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).map(str::to_string);
+            let body = axum::body::to_bytes(res.into_body(), 1 << 16).await.unwrap();
+            (status, ct, String::from_utf8_lossy(&body).to_string())
+        }
+        let (status, _, _) = parts(webauthn_response(None)).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "unset: no related origins");
+        let (status, ct, body) = parts(webauthn_response(Some("https://wallet.blockula.app"))).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(ct.as_deref(), Some("application/json"));
+        assert_eq!(body, r#"{"origins":["https://wallet.blockula.app"]}"#);
+
+        // Through the router: with the setting unset in this process, the route is a 404.
+        if std::env::var_os("WEBAUTHN_RELATED_ORIGINS").is_none() {
+            let (root, n) = node("webauthn");
+            let res = router(n).oneshot(Request::builder().uri("/.well-known/webauthn").body(Body::empty()).unwrap()).await.unwrap();
+            assert_eq!(res.status(), StatusCode::NOT_FOUND);
+            std::fs::remove_dir_all(root).ok();
+        }
     }
 }

@@ -163,7 +163,7 @@ function DeployedPage({ address }: { address: string }) {
       </div>
       <Section title="Call it" aside={<span className="dim small">views run free; calls are reviewed, then signed</span>}>
         <p className="card-note m0">
-          A view runs on your node and signs nothing. A call is a transaction from your account: you see the exact call first (its input, the version digest it binds, the most it can cost), and only an owner key signs it, after your passkey. What a program returns is its claim.
+          A view runs on your node and signs nothing. A call is a transaction from your account: you see the exact call first (its input, the version digest it binds, the most it can cost), and only an owner key signs it, after your passkey. What a program gives back is its claim.
         </p>
         <ProgramCalls address={address} shownDigest={String(p.version_digest)} />
         <details className="raw">
@@ -242,13 +242,13 @@ function CodePage({ hash }: { hash: string }) {
           <dt>Size</dt>
           <dd>{c.size.toLocaleString("en-US")} bytes</dd>
           <dt>Stored by</dt>
-          <dd>{c.uploader ? <Who who={c.uploader} me={me?.address} /> : "—"}</dd>
+          <dd>{c.uploader ? <Who who={c.uploader} me={me?.address} /> : "·"}</dd>
           <dt>Stored in block</dt>
-          <dd>{c.uploaded_at == null ? "—" : <Link href={to.block(c.uploaded_at)}>#{c.uploaded_at.toLocaleString("en-US")}</Link>}</dd>
+          <dd>{c.uploaded_at == null ? "·" : <Link href={to.block(c.uploaded_at)}>#{c.uploaded_at.toLocaleString("en-US")}</Link>}</dd>
           <dt>Deposit</dt>
-          <dd>{c.deposit == null ? "—" : <Amount drops={parseDrops(c.deposit)} exact />}</dd>
+          <dd>{c.deposit == null ? "·" : <Amount drops={parseDrops(c.deposit)} exact />}</dd>
           <dt>Programs using it</dt>
-          <dd>{c.refs ?? "—"}</dd>
+          <dd>{c.refs ?? "·"}</dd>
           <dt>Methods it exports</dt>
           <dd data-testid="exports">
             {(Array.isArray(c.untrusted_exports) ? c.untrusted_exports : []).map((e, i) => (

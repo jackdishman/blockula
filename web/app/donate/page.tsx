@@ -3,7 +3,7 @@ import DonatePage from "./DonatePage";
 
 export const metadata: Metadata = {
   title: "Donate · Blockula",
-  description: "Donate USDC on Base to help pay for hosting. Linked accounts get FANG as a thank-you. FANG has no value.",
+  description: "Donate USDC on Base to help pay for hosting. Linked accounts get FANG as a thank-you, and nobody trades it.",
 };
 
 /** Link a Base wallet to this wallet's account, so donations from it count (docs/DONATIONS.md). */

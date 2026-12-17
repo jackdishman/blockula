@@ -117,7 +117,7 @@ test("linking a Base wallet: its signature over the service's message, the accou
   await page.goto("/donate");
   await page.getByRole("button", { name: "Unlock with passkey" }).click();
   await expect(page.getByRole("heading", { name: "Donate" })).toBeVisible();
-  await expect(page.locator("main")).toContainText("Donate USDC on Base to help pay for hosting. Linked accounts get FANG as a thank-you. FANG has no value.");
+  await expect(page.locator("main")).toContainText("Donate USDC on Base to help pay for hosting. Linked accounts get FANG as a thank-you, and nobody trades it.");
 
   // Step 1: connect. The address is shown with its checksum.
   await page.getByTestId("donate-connect").click();

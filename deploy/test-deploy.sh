@@ -478,7 +478,8 @@ expect "host-chain: deploys host_chain_toml's configuration" "$(cat deploy/host-
 # the working tree). Every script that builds it puts each file the Dockerfile copies there.
 needs=$(sed -nE 's/^COPY (deploy\/[^ ]+) .*/\1/p' deploy/hosted/Dockerfile | sort)
 [ "$needs" = "deploy/entrypoint.sh
-deploy/hosted/Caddyfile" ] && ok "hosted image: copies the entrypoint and the Caddyfile from its context" || bad "hosted image: copies $needs"
+deploy/hosted/Caddyfile
+deploy/hosted/Caddyfile.extra" ] && ok "hosted image: copies the entrypoint and the Caddyfiles from its context" || bad "hosted image: copies $needs"
 for f in deploy/host-chain.sh deploy/host-validator.sh; do
   # The script's own lines that fill the context, run against a scratch directory.
   ctx=$T/ctx-$(basename "$f")
@@ -486,7 +487,7 @@ for f in deploy/host-chain.sh deploy/host-validator.sh; do
   missing=""
   for n in $needs deploy/hosted/Dockerfile; do [ -f "$ctx/$n" ] && cmp -s "$n" "$ctx/$n" || missing="$missing $n"; done
   [ -z "$missing" ] && ok "$f: its build context has every file the hosted image copies" || bad "$f: its build context lacks$missing"
-  [ "$(cd "$ctx" && find . -type f | wc -l | tr -d ' ')" = 3 ] && ok "$f: and nothing else" || bad "$f: its build context holds $(cd "$ctx" && find . -type f | tr '\n' ' ')"
+  [ "$(cd "$ctx" && find . -type f | wc -l | tr -d ' ')" = 4 ] && ok "$f: and nothing else" || bad "$f: its build context holds $(cd "$ctx" && find . -type f | tr '\n' ' ')"
 done
 
 # ---- the hosted image's Caddyfile ----

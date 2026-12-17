@@ -69,12 +69,13 @@ test("the wallets a link may come from: origins for the browser, hosts for the m
 
 test("the deployed settings name the wallet that is really served: the demo chain's node", () => {
   // deploy/donations/donations.json: the wallet at https://demo.blockula.app/wallet/ (the node's
-  // own). Its pages call from that origin and sign a message for that host; blockula.app is the
-  // project site, with no wallet. A message's host and a browser's origin go together.
+  // own), and the same wallet at https://wallet.blockula.app/wallet/. Its pages call from that
+  // origin and sign a message for that host; blockula.app is the project site, with no wallet. A
+  // message's host and a browser's origin go together.
   const deployed = JSON.parse(readFileSync(new URL("../../../deploy/donations/donations.json", import.meta.url), "utf8")) as { allowOrigins: string[]; siweDomains: string[] };
   const c = load({ allowOrigins: deployed.allowOrigins, siweDomains: deployed.siweDomains });
-  assert.deepEqual(c.allowOrigins, ["https://demo.blockula.app"]);
-  assert.deepEqual(c.siweDomains, ["demo.blockula.app"]);
+  assert.deepEqual(c.allowOrigins, ["https://demo.blockula.app", "https://wallet.blockula.app"]);
+  assert.deepEqual(c.siweDomains, ["demo.blockula.app", "wallet.blockula.app"]);
   assert.deepEqual(c.allowOrigins.map((o) => new URL(o).host), c.siweDomains);
 });
 

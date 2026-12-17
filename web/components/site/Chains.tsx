@@ -84,14 +84,14 @@ function useLive(c: ListedChain): Live {
   return live;
 }
 
-/** "Join a chain": the directory, how to list one, and the contributor prompt. */
-export function ChainsSection() {
+/** blockula.app/chains, "Explore chains": the directory, how to list one, and the contributor prompt. */
+export function ChainsPage() {
   return (
-    <section className="site-section" id="chains" aria-labelledby="chains-title">
-      <div className="site-head">
-        <span className="eyebrow">Join a chain</span>
-        <h2 id="chains-title" className="site-h2">Chains you can join</h2>
-        <p className="lead">Chains boos run and opened to everyone. Use one from its wallet, or help run it as a validator.</p>
+    <main className="container site-page" id="chains" aria-labelledby="chains-title" data-testid="site-chains-page">
+      <div className="page-intro">
+        <p className="label">Explore chains</p>
+        <h1 id="chains-title">Chains you can join</h1>
+        <p className="lead">Chains people run with Blockula and open to everyone. Use one from its wallet, or help run it as a validator.</p>
       </div>
       {SITE_CHAINS.length ? (
         <>
@@ -100,8 +100,8 @@ export function ChainsSection() {
               <ChainCard key={c.chain_id} chain={c} />
             ))}
           </ul>
-          <p className="center dim small site-chains-note">
-            {SITE_CHAINS.some((c) => projectRun(c.rpc)) ? "Apart from the ones marked as run by the project, the project doesn't run or check these chains." : "The project doesn't run or check these chains."} A node decides what its chain looks like to you, and the coins have no value.
+          <p className="hint site-chains-note">
+            {SITE_CHAINS.some((c) => projectRun(c.rpc)) ? "Apart from the ones marked as run by the project, the project doesn't run or check these chains." : "The project doesn't run or check these chains."} A node decides what its chain looks like to you.
           </p>
         </>
       ) : (
@@ -111,7 +111,7 @@ export function ChainsSection() {
         <ListYours />
         <HelpBuild />
       </div>
-    </section>
+    </main>
   );
 }
 
@@ -308,7 +308,7 @@ function ValidatorSteps({ id, chain: c, live }: { id: string; chain: ListedChain
       </div>
       <label className="field">
         <span>Your machine&apos;s public IP or DNS name</span>
-        <input className="mono" autoComplete="off" autoCapitalize="none" spellCheck={false} placeholder="my-box.example.org" value={hostInput} onChange={(e) => setHostInput(e.target.value)} data-testid="validator-host" />
+        <input className="mono" autoComplete="off" autoCapitalize="none" spellCheck={false} placeholder="my-box.your-domain.org" value={hostInput} onChange={(e) => setHostInput(e.target.value)} data-testid="validator-host" />
       </label>
       <ol className="site-validate-steps">
         <Step n={1} title="Install Blockula">

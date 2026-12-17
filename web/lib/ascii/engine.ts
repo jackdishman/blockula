@@ -26,15 +26,30 @@ export const INK = 0;
 export const BLOOD = 1;
 export const EMBER = 2;
 export const GOLD = 3;
-const COLORS = ["#17120f", "#8d1418", "#c0561b", "#8a5410"];
+/** The palette's tokens when a page doesn't define them (app/globals.css, node/src/explorer.html :root). */
+const FALLBACK = { cream: "#F1E1C3", red2: "#A8181F", ok: "#C9B27A" };
+const SLOTS = 4;
+
+/**
+ * The ink colors, read from the page's own tokens: `--cream` for ink, `--red2` for the spot
+ * color (blood and ember alike), `--ok` (warm brass) for gold. Read on every paint, so the art
+ * follows whatever palette the page is in.
+ */
+export function palette(): string[] {
+  if (typeof document === "undefined") return [FALLBACK.cream, FALLBACK.red2, FALLBACK.red2, FALLBACK.ok];
+  const css = getComputedStyle(document.documentElement);
+  const token = (name: string, fallback: string) => css.getPropertyValue(name).trim() || fallback;
+  const red2 = token("--red2", FALLBACK.red2);
+  return [token("--cream", FALLBACK.cream), red2, red2, token("--ok", FALLBACK.ok)];
+}
 /** Opacity is quantized to this many steps so cells can share text runs. */
 const LEVELS = 12;
 
-/** The page's mono face (Courier Prime via next/font), for canvas text. */
+/** The page's mono face (IBM Plex Mono, `--mono`), for canvas text. */
 export function monoFamily() {
   if (typeof document === "undefined") return "monospace";
-  const v = getComputedStyle(document.documentElement).getPropertyValue("--font-courier").trim();
-  return v ? `${v}, "Courier New", monospace` : `"Courier Prime", "Courier New", monospace`;
+  const v = getComputedStyle(document.documentElement).getPropertyValue("--mono").trim();
+  return v || `"IBM Plex Mono", ui-monospace, monospace`;
 }
 
 let measurer: CanvasRenderingContext2D | null = null;
@@ -75,7 +90,7 @@ export class Cells {
   alpha = new Float32Array(0);
   private keys = new Uint8Array(0);
   private run = new Uint16Array(0);
-  private seen = new Uint8Array(COLORS.length * (LEVELS + 1));
+  private seen = new Uint8Array(SLOTS * (LEVELS + 1));
 
   resize(cols: number, rows: number) {
     if (cols === this.cols && rows === this.rows) return;
@@ -100,8 +115,10 @@ export class Cells {
     this.alpha[i] = alpha;
   }
 
-  paint(ctx: CanvasRenderingContext2D, g: Glyphs, x0 = 0, y0 = 0) {
+  /** Prints the cells; `opacity` scales every cell's own (the backdrop prints faint, behind the page). */
+  paint(ctx: CanvasRenderingContext2D, g: Glyphs, x0 = 0, y0 = 0, opacity = 1) {
     const { cols, rows, glyph: gl, color, alpha, keys, run, seen } = this;
+    const colors = palette();
     ctx.font = g.font;
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
@@ -127,8 +144,8 @@ export class Cells {
             last = c;
           } else run[c] = 32;
         }
-        ctx.fillStyle = COLORS[Math.floor(k / (LEVELS + 1))];
-        ctx.globalAlpha = (k % (LEVELS + 1)) / LEVELS;
+        ctx.fillStyle = colors[Math.floor(k / (LEVELS + 1))];
+        ctx.globalAlpha = ((k % (LEVELS + 1)) / LEVELS) * opacity;
         ctx.fillText(String.fromCharCode.apply(null, run.subarray(first, last + 1) as unknown as number[]), x0 + first * g.cw, y0 + (r + 0.55) * g.ch);
       }
     }

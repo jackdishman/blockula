@@ -68,7 +68,7 @@ export function alertMemo(t: Pick<TxDetail, "memo" | "amount" | "fee" | "max_fee
   return m.warn ? `“${m.text}” · ${MEMO_WARNING}` : `“${m.text}”`;
 }
 /** Receive (CRE-7). */
-export const PUBLIC_MEMOS = "Payments and memos are public and permanent; anyone can send you one.";
+export const PUBLIC_MEMOS = "Payments and memos are public; anyone can send you one.";
 
 // ---------------------------------------------------------------------------------------------
 // GitHub links (CONTRIB-12). Linking a handle on chain checks nothing, so a handle is "unverified"
@@ -131,7 +131,7 @@ export const MULTISIG_APPROVALS =
  * must keep).
  */
 export const CONTRIBUTION_NOTES = {
-  testnet: "Testnet FANG, Hunts and Soul have no value.",
+  testnet: "Testnet FANG, Hunts and Soul are thank-yous: nobody trades them.",
   mainnet:
     "How Hunts and the contribution pool work on mainnet is still being designed. Mainnet FANG is experimental and may be worth nothing, and nothing here promises income. You're responsible for any taxes. Provisional, under counsel review.",
 } as const;

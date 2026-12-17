@@ -33,7 +33,7 @@ const { checkChains } = await import("../web/lib/chains.ts");
 const { demoNode } = await import("../web/lib/site.ts");
 
 /** The site's pages (web/proxy.ts SITE_PATHS), as the export's files. */
-export const SITE_PAGES = ["index.html", "terms/index.html", "privacy/index.html", "x/index.html"];
+export const SITE_PAGES = ["index.html", "terms/index.html", "privacy/index.html", "x/index.html", "chains/index.html"];
 /** What the export holds that isn't the site's: Next's not-found page (ours is 404.html) and the wallet's public files. */
 export const NOT_THE_SITES = ["_not-found", "404", "blackjack"];
 

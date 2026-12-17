@@ -3,14 +3,14 @@
 // gets signed and what it means (USER-4); and a node without staking.
 import { formatFang, parseFang, type Tx } from "@blockula/sdk";
 import { VALIDATOR } from "./mock-node";
-import { createWallet, cspViolations, expect, test, watchCsp } from "./helpers";
+import { createWallet, cspViolations, expect, openMore, test, watchCsp } from "./helpers";
 
 const actionOf = (tx: Tx | undefined) => tx?.action as Record<string, unknown> | undefined;
 
 test("delegates, unstakes and withdraws", async ({ page, node }) => {
   await watchCsp(page);
   const { account } = await createWallet(page);
-  await page.getByRole("link", { name: "Stake", exact: true }).click();
+  await (await openMore(page)).getByRole("link", { name: "Stake", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Stake" })).toBeVisible();
   await expect(page.getByTestId("staked")).toHaveText("0 FANG");
   await expect(page.getByText("You haven't staked yet.")).toBeVisible();
@@ -95,7 +95,7 @@ test("delegates, unstakes and withdraws", async ({ page, node }) => {
 test("a node lying about the stake can't turn a partial unstake into all of it", async ({ page, node }) => {
   await watchCsp(page);
   const { account } = await createWallet(page);
-  await page.getByRole("link", { name: "Stake", exact: true }).click();
+  await (await openMore(page)).getByRole("link", { name: "Stake", exact: true }).click();
   await page.getByLabel("Validator").selectOption(VALIDATOR);
   await page.getByLabel("Amount to delegate").fill("25");
   await page.getByRole("button", { name: /^Delegate 25 FANG to/ }).click();
@@ -132,6 +132,6 @@ test("a node lying about the stake can't turn a partial unstake into all of it",
 test("explains when the network has no staking yet", async ({ page, node }) => {
   node.staking = false;
   await createWallet(page);
-  await page.getByRole("link", { name: "Stake", exact: true }).click();
+  await (await openMore(page)).getByRole("link", { name: "Stake", exact: true }).click();
   await expect(page.getByText("Staking isn't active on this network yet.")).toBeVisible();
 });

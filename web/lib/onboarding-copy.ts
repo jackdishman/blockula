@@ -15,7 +15,7 @@ export const FIRST_FANG = {
   receiveLink: "Open Receive",
   noFaucet: "This chain has no faucet.",
   /** Next to the faucet, and in the card on a chain without one. */
-  noValue: "These coins have no value: nobody sells them, buys them or gets paid in them.",
+  noValue: "These coins are a thank-you: nobody trades them or gets paid in them.",
   /** The node refused a faucet request (lib/errors.ts). */
   noFaucetError: "This chain has no faucet. Share your address from Receive so someone can send you coins.",
 };
@@ -42,7 +42,7 @@ export const BRAND = {
  */
 export const SAFETY = {
   /** NameClaim, under the node's price for the name typed. It's paid to the treasury (node/src/econ.rs), not the community account. */
-  namePrice: (price: string, term: string, renewal: string) => `${price} for ${term}, then ${renewal} a year. The price goes to the treasury and isn't refunded.`,
+  namePrice: (price: string, term: string, renewal: string) => `${price} for ${term}, then ${renewal} a year. The cost goes to the treasury and isn't refunded.`,
   /** `grace`: the node's grace period, in words ("30 days"), when it says. */
   nameTerms: (grace: string | null) =>
     `Names are public and go to whoever asks first. They aren't internet (ICANN) domains, give you no trademark or other rights, and mustn't impersonate anyone. Renew it in time: ${grace ? `${grace} after it expires` : "after a grace period"}, anyone can register it.`,
@@ -75,7 +75,7 @@ export const TUTORIAL = {
   why: {
     fang: (u: string) => `${u} is this chain's native unit.`,
     name: "A .boo name stands in for your long boo1… address, so friends can pay vlad.boo.",
-    send: "A payment is signed with your post-quantum key and final within seconds.",
+    send: "A payment is signed with your post-quantum key and final once its block is.",
     receive: "Anyone can pay you from a link or QR code, with nothing to copy by hand.",
     device: "A second passkey or a recovery kit means losing one device doesn't lose your account.",
     stake: (u: string) => `Staking backs a validator and earns ${u}, but it stays locked until the unbonding period ends.`,

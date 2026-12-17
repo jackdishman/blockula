@@ -567,7 +567,7 @@ test.describe("the explorer from an account holder's side", () => {
     await expect(page.locator("details[open] summary .title", { hasText: "Renew tomb.boo before it's lost" })).toBeVisible();
     // Request: a link to a prefilled Send to their name on this wallet's origin, a QR code of it, never a payment.
     await visit(page, `/account/${me}`, (p) => p.getByText("Your account, as the chain sees it"), errors);
-    await expect(page.getByRole("link", { name: "Receive", exact: true })).toHaveAttribute("href", /\/receive\/?$/);
+    await expect(page.getByRole("main").getByRole("link", { name: "Receive", exact: true })).toHaveAttribute("href", /\/receive\/?$/);
     await page.getByTestId("request").click();
     await page.getByTestId("request-amount").fill("2.5");
     await page.getByTestId("request-memo").fill("for the pumpkins");

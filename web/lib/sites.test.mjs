@@ -34,10 +34,10 @@ test("a good listing", () => {
 test("subdomains: the .boo name rules, less the project's own", () => {
   for (const ok of ["blood", "abc", "a-b-c", "x2y", "pizza-club"]) assert.equal(siteLabelProblem(ok), null, ok);
   for (const [bad, says] of [
-    ["ab", /3–32/],
-    ["a".repeat(33), /3–32/],
-    ["Blood", /a–z/],
-    ["blo_od", /a–z/],
+    ["ab", /3 to 32/],
+    ["a".repeat(33), /3 to 32/],
+    ["Blood", /a to z/],
+    ["blo_od", /a to z/],
     ["-blood", /start or end/],
     ["xn--blood", /xn--/],
     ["www", /keeps/],

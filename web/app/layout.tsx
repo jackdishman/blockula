@@ -1,51 +1,72 @@
 import type { Metadata, Viewport } from "next";
 import Link from "next/link";
-import { Courier_Prime, EB_Garamond, IM_Fell_English, IM_Fell_English_SC, UnifrakturMaguntia } from "next/font/google";
+import { IBM_Plex_Mono, IBM_Plex_Sans } from "next/font/google";
 import { connection } from "next/server";
 import type { ReactNode } from "react";
+import { BatMark } from "@/components/BatMark";
 import { ChainGate } from "@/components/ChainGate";
 import { Haunt, MotionToggle } from "@/components/Haunt";
 import { Header } from "@/components/Header";
 import { HomeScreenHint } from "@/components/HomeScreenHint";
-import { Ornament } from "@/components/Ornament";
 import { SiteFooter, SiteHeader } from "@/components/site/Chrome";
 import { IS_MAINNET_BUILD, SERVED, SITE, SITE_EXPORT } from "@/lib/config";
 import { GhostProvider } from "@/lib/ghost/context";
 import { pageShare } from "@/lib/share-app";
-import { SITE_SHARE_DESCRIPTION } from "@/lib/share";
+import { SITE_SHARE_DESCRIPTION, SITE_TITLE } from "@/lib/share";
+import { DOCS_URL, REPO_URL } from "@/lib/site";
 import { WalletProvider } from "@/lib/wallet";
 import "./globals.css";
 import "./site.css";
 
-// Same faces as the node's explorer (node/src/explorer.html): Fell for display, Garamond for
-// reading, Courier for anything machine-made (addresses, key ids), Fraktur for the wordmark only.
-const fell = IM_Fell_English({ weight: "400", style: ["normal", "italic"], subsets: ["latin"], variable: "--font-fell" });
-const fellSc = IM_Fell_English_SC({ weight: "400", subsets: ["latin"], variable: "--font-fell-sc" });
-const garamond = EB_Garamond({ subsets: ["latin"], style: ["normal", "italic"], variable: "--font-garamond" });
-const courier = Courier_Prime({ weight: ["400", "700"], subsets: ["latin"], variable: "--font-courier" });
-const fraktur = UnifrakturMaguntia({ weight: "400", subsets: ["latin"], variable: "--font-fraktur" });
+// One family in two cuts, self-hosted by next/font (so the CSP's font-src 'self' covers it): Plex
+// Sans for reading, Plex Mono for labels and anything machine-made (addresses, amounts, key ids).
+const plexSans = IBM_Plex_Sans({ weight: ["300", "400", "500", "600"], subsets: ["latin"], variable: "--font-plex-sans" });
+const plexMono = IBM_Plex_Mono({ weight: ["400", "500"], subsets: ["latin"], variable: "--font-plex-mono" });
+const fonts = `${plexSans.variable} ${plexMono.variable}`;
 
 export const metadata: Metadata = SITE
-  ? {
-      ...pageShare({ title: "Blockula: a post-quantum blockchain you run yourself", description: SITE_SHARE_DESCRIPTION, path: "/" }),
-      // The page's own description stays as it was; the card's is the same sentence without the coin disclaimer (lib/share.ts).
-      description: "Make a post-quantum blockchain for you and your friends in a minute: passkey wallets, .boo names, one small node. Free and open source, for education and research; its coins have no value.",
-    }
+  ? pageShare({ title: SITE_TITLE, description: SITE_SHARE_DESCRIPTION, path: "/" })
   : {
       // The card says what the wallet is; a node serving it puts its chain's name in place of "Blockula" in the title tags (node/src/wallet.rs).
       ...pageShare({ title: "Blockula Wallet", description: "A post-quantum wallet unlocked by your passkey. No seed phrase, just a .boo name.", path: "/" }),
       // Add to Home Screen: the wallet opens full screen under this name (a node serving it
       // writes its chain's name here, node/src/wallet.rs). The icon is app/apple-icon.png and the
       // manifest app/manifest.ts, both linked by Next under the base path.
-      appleWebApp: { capable: true, title: "Blockula", statusBarStyle: "default" },
+      appleWebApp: { capable: true, title: "Blockula", statusBarStyle: "black" },
       // Next writes only `mobile-web-app-capable`; iOS before 17.4 reads the apple- one.
       other: { "apple-mobile-web-app-capable": "yes" },
     };
 
-// The project site follows the system's light or dark (app/site.css); the wallet is printed on paper.
-export const viewport: Viewport = SITE
-  ? { themeColor: [{ media: "(prefers-color-scheme: dark)", color: "#16110e" }, { color: "#ece3cd" }], colorScheme: "light dark", width: "device-width", initialScale: 1 }
-  : { themeColor: "#ece3cd", width: "device-width", initialScale: 1 };
+// Every surface is dark (app/globals.css): the browser's chrome matches the page.
+export const viewport: Viewport = { themeColor: "#0c0a09", colorScheme: "dark", width: "device-width", initialScale: 1 };
+
+/** The wallet's footer: what the software is, and where its terms and code are. */
+function WalletFooter() {
+  return (
+    <footer className="site-footer imprint">
+      <div className="container foot">
+        <p className="foot-note">
+          <BatMark className="foot-mark" />
+          {/* Mainnet builds are for real money (after the audit, WAL-3); every build says it's unaudited. */}
+          <span data-testid="imprint-note">
+            {IS_MAINNET_BUILD ? "Self-custodial: your key is derived on this device and never leaves it. " : ""}
+            Experimental software. No third-party security audit.
+          </span>
+        </p>
+        <div className="foot-links" data-testid="imprint-terms">
+          <span className="foot-note">For education and research only.</span>
+          <ul>
+            <li><Link href="/terms">Terms</Link></li>
+            <li><Link href="/privacy">Privacy</Link></li>
+            <li><a href={REPO_URL} rel="noopener">GitHub</a></li>
+            <li><a href={DOCS_URL} rel="noopener">Docs</a></li>
+          </ul>
+        </div>
+        <MotionToggle />
+      </div>
+    </footer>
+  );
+}
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
   // Render per request: the CSP nonce (proxy.ts) is new on every response, so no page is static.
@@ -55,8 +76,8 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   // The project site (lib/config.ts SITE) is one landing page: no wallet, no network, no chain gate.
   if (SITE)
     return (
-      <html lang="en" data-site="project" className={`${fell.variable} ${fellSc.variable} ${garamond.variable} ${courier.variable} ${fraktur.variable}`}>
-        <body>
+      <html lang="en" data-site="project" className={fonts}>
+        <body id="top">
           <Haunt />
           <SiteHeader />
           {children}
@@ -65,25 +86,16 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
       </html>
     );
   return (
-    <html lang="en" className={`${fell.variable} ${fellSc.variable} ${garamond.variable} ${courier.variable} ${fraktur.variable}`}>
-      <body>
+    <html lang="en" className={fonts}>
+      <body id="top">
         <Haunt />
         <WalletProvider>
           {/* Private FANG (Ghost Mode): live only where the node says it's on (lib/ghost/context.tsx). */}
           <GhostProvider>
-          <Header />
-          <HomeScreenHint />
-          <ChainGate>{children}</ChainGate>
-          <footer className="imprint">
-            <Ornament kind="bat" />
-            <span className="caps">Quantum-safe ML-DSA-65 keys · Unlocked by passkeys</span>
-            {/* Mainnet builds are for real money (after the audit, WAL-3); test builds say what they are. */}
-            <span data-testid="imprint-note">{IS_MAINNET_BUILD ? "Self-custodial: your key is derived on this device and never leaves it." : "Not audited. For test chains only."}</span>
-            <span className="small" data-testid="imprint-terms">
-              For education and research only. <Link href="/terms">Terms</Link> · <Link href="/privacy">Privacy</Link>
-            </span>
-            <MotionToggle />
-          </footer>
+            <Header />
+            <HomeScreenHint />
+            <ChainGate>{children}</ChainGate>
+            <WalletFooter />
           </GhostProvider>
         </WalletProvider>
       </body>

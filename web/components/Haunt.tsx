@@ -1,21 +1,22 @@
 "use client";
 
-import { usePathname } from "next/navigation";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { mountHaunt } from "@/lib/ascii/haunt";
-import { SITE } from "@/lib/config";
-import { isExplorerPath } from "@/lib/explorer/routes";
 import { mountProp } from "@/lib/ascii/prop";
 import type { PropKind } from "@/lib/ascii/scenes";
 import { motionOn, onMotionChange, setUserStill, systemStill } from "@/lib/ascii/settings";
 
-/** The ASCII backdrop (moon, fog, jack-o'-lantern, bats) behind every page. */
+/** The page column every surface shares (app/globals.css `--max`): the backdrop keeps to the margins beside it. */
+const COLUMN = 1232;
+
+/**
+ * The ASCII backdrop (moon, fog, jack-o'-lantern, bats) behind every page, printed faintly in the
+ * palette's cream and red (lib/ascii/engine.ts `palette()`), the same as the node's explorer
+ * (node/src/haunt.js, from lib/ascii/standalone.ts).
+ */
 export function Haunt() {
   const ref = useRef<HTMLCanvasElement>(null);
-  // Explorer pages and the project site use a wider column (app/explorer.css .wide, app/site.css);
-  // keep the props in the margins beside it.
-  const wide = isExplorerPath(usePathname()) || SITE;
-  useEffect(() => (ref.current ? mountHaunt(ref.current, { column: wide ? 1080 : 580 }) : undefined), [wide]);
+  useEffect(() => (ref.current ? mountHaunt(ref.current, { column: COLUMN }) : undefined), []);
   return <canvas ref={ref} className="haunt" aria-hidden />;
 }
 

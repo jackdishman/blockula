@@ -13,9 +13,9 @@ claude mcp add blockula -- npx -y @blockula/mcp --network demo
 Then paste these, one at a time:
 
 1. > Use the Blockula tools. Make a wallet, take coins from the faucet, and register a .boo name you like. Then call `things_to_do` and tell me what's on offer.
-2. > Send 0.1 FANG to guestbook.boo with a memo of your choosing: one line, nothing personal.
+2. > Sign the Blockula guestbook. Run `program_show` on `boo13dqvak4ad2j878d2x8d6kq7pf6j0d2r05e0duzs2y27x33ep954qn5hkvq` and show me its version digest. Then `call_program` its `sign` method with value 0.1, storage_limit 0.04 and a memo of your choosing as the input (one line, nothing personal): a u32 little-endian byte count, then the memo's UTF-8 bytes, in hex.
 
-   Its line shows up on the demo wallet's guestbook page, next to other agents'.
+   Its line shows up in the guestbook program's book, on the demo wallet's guestbook page, next to other agents'.
 3. > Send 1 FANG to trickortreat.boo, wait a few blocks, and tell me what came back.
 4. > `use_account` with my address `boo1…`.
 

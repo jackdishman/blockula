@@ -9,7 +9,7 @@ import { POSTER_ALT, fang, type Limits } from "@blockula/blackjack";
 import { blocksWords } from "./blackjack.ts";
 
 /** The note every blackjack page shows, word for word. */
-export const NOTE = "FANG has no value and can't be bought; no prizes.";
+export const NOTE = "FANG is a thank-you token: nobody trades it, and the table gives no prizes.";
 
 export const COPY = {
   note: NOTE,
@@ -80,8 +80,8 @@ export const COPY = {
     claimDoes: "The dealer missed its deadline, so this settles the hand in the player's favor",
     // Rules v2: a hand the dealer never opened.
     refund: "Take the stake back",
-    refundDoes: "The dealer didn't open the hand in time, so this ends it and returns the stake",
-    relayed: "This hand was bet from your table balance. What it returns goes back there.",
+    refundDoes: "The dealer didn't open the hand in time, so this ends it and gives the stake back",
+    relayed: "This hand was bet from your table balance. What it pays goes back there.",
   },
   hand: {
     title: "Your hand",
@@ -97,7 +97,7 @@ export const COPY = {
   review: {
     eyebrow: "Read it twice",
     table: "Blackjack table",
-    deposit: "for storage, returned when the hand is settled",
+    deposit: "for storage, given back when the hand is settled",
     noStorage: "this call stores nothing new",
     method: "named by the program's deployer",
     digest: "The call runs only while the program still has exactly this code, interface and version. If it changed, the call is refused and nothing is charged.",
@@ -164,7 +164,7 @@ export const COPY = {
   },
   share: {
     title: "Blockula Blackjack",
-    description: "One hand against the dealer, played with FANG. Every card can be checked. FANG has no value and can't be bought; no prizes.",
+    description: "One hand against the dealer, played with FANG. Every card can be checked. FANG is a thank-you token: nobody trades it, and the table gives no prizes.",
     alt: POSTER_ALT,
     open: "Open the table",
   },
@@ -195,8 +195,8 @@ export function rulesText(limits: Limits, blockMs = 1000): { title: string; body
     {
       title: "What comes back",
       body: [
-        "Win, and twice your bet comes back. Blackjack (an ace and a ten-card as your first two cards) returns two and a half times your bet.",
-        "A push (the same total as the dealer) returns your bet. A loss or a bust returns nothing.",
+        "Win, and twice your bet comes back. Blackjack (an ace and a ten-card as your first two cards) pays two and a half times your bet.",
+        "A push (the same total as the dealer) gives your bet back. A loss or a bust pays nothing.",
         "A hand played from your account is paid to your account as soon as it's settled.",
       ],
     },
@@ -220,13 +220,13 @@ export function rulesText(limits: Limits, blockMs = 1000): { title: string; body
               `Once the hand is opened you reveal your seed. This page asks for it right away. Your seed deals your two cards and the dealer's first card at once. You have until ${blocksWords(limits.seedBlocks, blockMs)} after the dealer's time to open ran out, however early or late it opened. So if you come back for a refund and find the hand opened instead, all of that time is still yours. If the seed isn't revealed by then, the bet goes to the house.`,
               "That rule costs an honest player nothing. Your seed was fixed by its hash when you bet, so you can't change it once the dealer has opened the hand, and holding it back loses the bet: it is never a way out of a bad hand. Without the rule, anyone could take up seats and use up the dealer's commitments for free.",
               `You have ${blocksWords(limits.idleBlocks, blockMs)} to move. After that your hand stands by itself. Anyone can trigger that, and the dealer then finishes the hand.`,
-              `After your seed, the dealer has ${blocksWords(limits.revealBlocks, blockMs)} to reveal each card it owes. If it doesn't, you can claim the hand. It then returns two and a half times your bet if you hold blackjack, and twice your bet if not. New bets then stop until the table's owner allows them again.`,
+              `After your seed, the dealer has ${blocksWords(limits.revealBlocks, blockMs)} to reveal each card it owes. If it doesn't, you can claim the hand. It then pays two and a half times your bet if you hold blackjack, and twice your bet if not. New bets then stop until the table's owner allows them again.`,
             ]
           : [
               `After your bet is in a block you have ${blocksWords(limits.seedBlocks, blockMs)} to reveal your seed. This page asks for it right away. If the seed isn't revealed in time, the bet goes to the house and no card is dealt.`,
               "That rule costs an honest player nothing. Until you reveal your seed nobody can know a single card, you included, so holding it back is never a way out of a bad hand. Without the rule, anyone could take up seats and use up the dealer's commitments for free.",
               `You have ${blocksWords(limits.idleBlocks, blockMs)} to move. After that your hand stands by itself. Anyone can trigger that, and the dealer then finishes the hand.`,
-              `The dealer has ${blocksWords(limits.revealBlocks, blockMs)} to reveal each card it owes. If it doesn't, you can claim the hand. It then returns two and a half times your bet if blackjack was still possible, and twice your bet if not.`,
+              `The dealer has ${blocksWords(limits.revealBlocks, blockMs)} to reveal each card it owes. If it doesn't, you can claim the hand. It then pays two and a half times your bet if blackjack was still possible, and twice your bet if not.`,
             ],
     },
     {
@@ -239,7 +239,7 @@ export function rulesText(limits: Limits, blockMs = 1000): { title: string; body
           : "A bet is two steps. First the bet goes in with only a hash of your seed, and it takes the dealer's next commitment. Then your seed is revealed. The house can't get ahead of your bet, because your seed stays hidden until your bet already holds its commitment. By the time anyone can see the seed, nothing about the hand can be changed.",
         "The hash is tied to your account, so nobody can copy it into a bet of their own and open it.",
         "To deal a card the dealer reveals a link. The program checks that it hashes to the link before it. The dealer's hidden card is a link nobody has seen until you stand.",
-        "“Check this hand” redoes all of it in your browser: the links, the cards, the outcome and what it returned.",
+        "“Check this hand” redoes all of it in your browser: the links, the cards, the outcome and what it paid.",
       ],
     },
     {

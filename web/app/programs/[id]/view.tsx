@@ -85,7 +85,7 @@ function Program() {
           )}
         </div>
         <Section title="Interface" aside={<span className="dim small">the shape deployed programs will use</span>}>
-          <span className="tag">reads</span>
+          <span className="label">reads</span>
           <ul className="iface mb-14">
             {p.reads.map((r) => (
               <li key={r.path}>
@@ -94,7 +94,7 @@ function Program() {
               </li>
             ))}
           </ul>
-          <span className="tag">actions</span>
+          <span className="label">actions</span>
           <ul className="iface mb-14">
             {p.actions.map((a) => (
               <li key={actionId(a)}>
@@ -107,7 +107,7 @@ function Program() {
               </li>
             ))}
           </ul>
-          <span className="tag">all calls</span>
+          <span className="label">all calls</span>
           <ul className="iface">
             {p.calls.map((c) => (
               <li key={c}>{c}</li>

@@ -1,7 +1,7 @@
 {
   "v": 1,
   "chainId": "blockula-demo-2",
-  "nodes": ["https://demo.blockula.app", "http://blockula-demo-v2.fly.dev:7070"],
+  "nodes": ["https://demo.blockula.app", "https://4fndm23.agentgates.xyz"],
   "base": {
     "chainId": 8453,
     "rpcs": ["https://base-rpc.publicnode.com", "https://base.public.blockpi.network/v1/rpc/public"],

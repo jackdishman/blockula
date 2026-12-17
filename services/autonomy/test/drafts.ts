@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { buildDrafts, formatCount, spansFor } from "../src/drafts.js";
 import { buildFactPack, httpNode, latestVersion, pick, repoPath } from "../src/facts.js";
 import { lint } from "../src/linter.js";
-import { fakeNode, fakeRepo } from "./fake.js";
+import { fakeNode, fakeRepo, type FakeChain } from "./fake.js";
 
 const CHAIN = "blockula-demo-2";
 
@@ -42,9 +42,9 @@ test("a node on another chain, or one that fails, yields no chain facts", async 
     // Repository drafts still come out; chain drafts don't.
     assert.deepEqual(buildDrafts(down).map((d) => d.id), ["release"]);
     // One endpoint failing drops only its fact. A null pulse (too many accounts to count) drops its draft.
-    const partial = await buildFactPack(fakeNode("node-a", { fail: "/api/validators", active7d: null }), { chainId: CHAIN, repoRoot: repo.root });
+    const partial = await buildFactPack(fakeNode("node-a", { fail: "/api/validators", active7d: null, active1d: null, windows: {} }), { chainId: CHAIN, repoRoot: repo.root });
     assert.deepEqual(buildDrafts(partial).map((d) => d.id), ["release", "hunts"]);
-    assert.equal(partial.errors.length, 2);
+    assert.equal(partial.errors.length, 3);
   } finally {
     repo.done();
   }
@@ -53,7 +53,7 @@ test("a node on another chain, or one that fails, yields no chain facts", async 
 test("every draft passes the linter, and its claims cover every digit", async () => {
   const repo = fakeRepo();
   try {
-    for (const world of [{}, { validators: 12, active7d: 1_204, openHunts: 1 }, { validators: 100, active7d: 98_765, openHunts: 499 }]) {
+    for (const world of [{}, { validators: 12, active7d: 1_204, openHunts: 1 }, { validators: 100, active7d: 98_765, openHunts: 499 }, { windows: { "7d": false, "1d": true }, active1d: 1_204 }]) {
       const drafts = buildDrafts(await buildFactPack(fakeNode("node-a", world), { chainId: CHAIN, repoRoot: repo.root }));
       assert.deepEqual(drafts.map((d) => d.id), ["validators", "release", "pulse", "hunts"]);
       for (const d of drafts) {
@@ -86,6 +86,80 @@ test("drafts say what the facts say", async () => {
     assert.deepEqual(none.map((d) => d.id), ["release", "pulse"]);
     const full = buildDrafts(await buildFactPack(fakeNode("node-a", { openHunts: 500 }), { chainId: CHAIN, repoRoot: repo.root }));
     assert.ok(!full.some((d) => d.id === "hunts"));
+  } finally {
+    repo.done();
+  }
+});
+
+test("a pulse window the node holds only part of isn't a fact: the day's count stands in for the week's", async () => {
+  const repo = fakeRepo();
+  const pulse = async (world: FakeChain) => {
+    const pack = await buildFactPack(fakeNode("node-a", world), { chainId: CHAIN, repoRoot: repo.root });
+    return { pack, draft: buildDrafts(pack).find((d) => d.id === "pulse") };
+  };
+  try {
+    // Both whole: the week's count, as before. The day's is in the pack too.
+    const whole = await pulse({});
+    assert.deepEqual(whole.pack.errors, []);
+    assert.deepEqual(whole.pack.chain?.facts.active1d, { value: 40, endpoint: "/api/status", path: "pulse.active_1d" });
+    assert.match(whole.draft!.text, /^313 accounts were active on Blockula in the past week, with bots/);
+    assert.equal(whole.draft!.claims[0].source.kind === "chain" && whole.draft!.claims[0].source.path, "pulse.active_7d");
+
+    // A node pruned to two days: its week's count is over less than a week, so the draft counts the past day.
+    const pruned = await pulse({ windows: { "7d": false, "1d": true }, historyFrom: 1_397_297 });
+    assert.equal(pruned.pack.chain?.facts.active7d, undefined);
+    assert.deepEqual(pruned.pack.errors, ["node-a's 7d pulse window is incomplete (history_from 1397297): its count isn't used, and the pulse draft counts the past day"]);
+    assert.match(pruned.draft!.text, /^40 accounts were active on Blockula in the past day, with bots and validators left out\. The count comes from GET \/api\/status, under pulse\./);
+    assert.deepEqual(pruned.draft!.claims[0], { id: "active-accounts", span: "40", value: 40, source: { kind: "chain", endpoint: "/api/status", path: "pulse.active_1d" } });
+
+    // Neither window whole, no windows listed, or no 7d entry with no whole day: no pulse draft, and the pack says why.
+    const young = await pulse({ windows: { "7d": false, "1d": false }, historyFrom: 1_483_000 });
+    assert.equal(young.draft, undefined);
+    assert.deepEqual(young.pack.errors, ["node-a's 1d pulse window is incomplete (history_from 1483000): its count isn't used", "node-a's 7d pulse window is incomplete (history_from 1483000): its count isn't used, and there is no pulse draft"]);
+    const unlisted = await pulse({ windows: null });
+    assert.equal(unlisted.draft, undefined);
+    assert.match(unlisted.pack.errors.join(" "), /7d pulse window is incomplete \(not listed in its pulse\)/);
+    const no7d = await pulse({ windows: { "1d": true } });
+    assert.match(no7d.draft!.text, /in the past day/);
+  } finally {
+    repo.done();
+  }
+});
+
+test("the second node's pulse windows count too: a count goes in only when both nodes hold its window whole", async () => {
+  const repo = fakeRepo();
+  const pulse = async (first: FakeChain, other: FakeChain) => {
+    const second = fakeNode("node-b", other);
+    const pack = await buildFactPack(fakeNode("node-a", first), { chainId: CHAIN, repoRoot: repo.root, second });
+    return { pack, second, draft: buildDrafts(pack).find((d) => d.id === "pulse") };
+  };
+  try {
+    // The drafting node holds the week and the second doesn't: the draft counts the past day, and the pack names the second.
+    const synced = await pulse({}, { windows: { "7d": false, "1d": true }, historyFrom: 1_034_000 });
+    assert.equal(synced.pack.chain?.facts.active7d, undefined);
+    assert.deepEqual(synced.pack.errors, ["node-b's 7d pulse window is incomplete (history_from 1034000): its count isn't used, and the pulse draft counts the past day"]);
+    assert.match(synced.draft!.text, /^40 accounts were active on Blockula in the past day/);
+    // The second node is asked only for its status, and none of its counts go in.
+    assert.deepEqual(synced.second.calls, ["/api/status"]);
+    assert.equal((await pulse({}, { active1d: 41, windows: { "7d": false, "1d": true } })).draft!.claims[0].value, 40);
+
+    // Both short of the week: one line names both.
+    const both = await pulse({ windows: { "7d": false, "1d": true }, historyFrom: 1_397_297 }, { windows: { "7d": false, "1d": true }, historyFrom: 1_034_000 });
+    assert.deepEqual(both.pack.errors, ["node-a's 7d pulse window is incomplete (history_from 1397297) and node-b's 7d pulse window is incomplete (history_from 1034000): its count isn't used, and the pulse draft counts the past day"]);
+
+    // The second holds neither window whole, or didn't answer: no pulse draft, and the other facts stand.
+    const young = await pulse({}, { windows: { "7d": false, "1d": false }, historyFrom: 1_483_000 });
+    assert.equal(young.draft, undefined);
+    assert.deepEqual(young.pack.errors, ["node-b's 1d pulse window is incomplete (history_from 1483000): its count isn't used", "node-b's 7d pulse window is incomplete (history_from 1483000): its count isn't used, and there is no pulse draft"]);
+    assert.deepEqual(buildDrafts(young.pack).map((d) => d.id), ["validators", "release", "hunts"]);
+    const down = await pulse({}, { fail: "/api/status" });
+    assert.equal(down.draft, undefined);
+    assert.deepEqual(down.pack.errors, ["node-b: /api/status didn't answer", "node-b's 1d pulse window is incomplete (its status wasn't read): its count isn't used", "node-b's 7d pulse window is incomplete (its status wasn't read): its count isn't used, and there is no pulse draft"]);
+
+    // Both whole: the week's count, as with one node.
+    const whole = await pulse({}, {});
+    assert.deepEqual(whole.pack.errors, []);
+    assert.match(whole.draft!.text, /^313 accounts were active on Blockula in the past week/);
   } finally {
     repo.done();
   }

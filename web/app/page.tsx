@@ -15,8 +15,8 @@ import { ProjectSite } from "@/components/site/ProjectSite";
 import { Tutorial, useTutorial } from "@/components/Tutorial";
 import { SharedBanner } from "@/components/shared";
 import { Copy, ExplorerLink, Spinner } from "@/components/ui";
-import { BLACKJACK_TABLE, explorer, SITE } from "@/lib/config";
-import { featuredTable } from "@/lib/explorer/featured";
+import { openMore } from "@/components/Header";
+import { explorer, SITE } from "@/lib/config";
 import { to } from "@/lib/explorer/routes";
 import { fangParts, shortAddr } from "@/lib/format";
 import type { TxView } from "@/lib/types";
@@ -72,8 +72,6 @@ function Home() {
   const { whole, frac } = fangParts(account.balance);
   const name = account.names[0];
   const addr = account.account.address;
-  // This chain's pinned blackjack table, else the one this wallet was built with (lib/explorer/featured.ts).
-  const table = featuredTable(status?.chain_id, status?.genesis_hash, BLACKJACK_TABLE);
   return (
     <main className="narrow stack-lg">
       <section className="card plate balance-card">
@@ -108,16 +106,15 @@ function Home() {
           <b>Stake</b>
           <span>Back a validator with your <Unit />.</span>
         </Link>
-        <Link className="todo-tile" href={to.program("hunts")}>
-          <b>Hunts</b>
-          <span>Bounties on GitHub issues.</span>
+        <Link className="todo-tile" href={to.explore()}>
+          <b>Explore</b>
+          <span>Blocks, transactions and accounts on this chain.</span>
         </Link>
-        {table && (
-          <Link className="todo-tile" href={to.blackjack(table)} data-testid="home-blackjack">
-            <b>Blackjack</b>
-            <span>One hand against the dealer.</span>
-          </Link>
-        )}
+        {/* Shared accounts, devices, the community pages and the games are under More. */}
+        <button type="button" className="todo-tile" onClick={openMore} data-testid="home-more">
+          <b>More</b>
+          <span>Shared accounts, devices, governance and games.</span>
+        </button>
       </nav>
 
       <BalanceHistory />

@@ -1,12 +1,13 @@
 /**
  * The fact check: every claim in a draft is read again, chain claims from two nodes that must
  * both be on the pinned chain and agree, repository claims from the files. It fails closed: a
- * missing second node, a node on another chain, a failed read, a disagreement, a claim whose span
- * isn't in the text, or a digit no claim covers each kill the draft.
+ * missing second node, a node on another chain, a failed read, a disagreement, a pulse count over
+ * less than its whole window on either node or by nodes that leave out different bots, a claim
+ * whose span isn't in the text, or a digit no claim covers each kill the draft.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { spansFor, type Claim, type Draft } from "./drafts.js";
-import { latestVersion, pick, repoPath, type NodeClient } from "./facts.js";
+import { latestVersion, pick, pulseBots, pulseWindowGap, pulseWindowOf, repoPath, type NodeClient } from "./facts.js";
 
 export interface ClaimCheck {
   claim: string;
@@ -84,6 +85,27 @@ export class FactChecker {
         got.push(scalar(pick(await this.read(i, c.source.endpoint), c.source.path)));
       } catch (e) {
         return { claim: c.id, expected: c.value, got, ok: false, why: (e as Error).message };
+      }
+    }
+    // A pulse count is over the history a node holds: it counts only when both nodes hold the whole window.
+    const label = c.source.endpoint === "/api/status" ? pulseWindowOf(c.source.path) : null;
+    if (label !== null) {
+      const short: string[] = [];
+      for (const i of [0, 1]) {
+        const gap = pulseWindowGap(await this.read(i, "/api/status"), label);
+        if (gap !== null) short.push(`${this.opts.nodes[i].name} (${gap})`);
+      }
+      if (short.length > 0) return { claim: c.id, expected: c.value, got, ok: false, why: `the ${label} window is incomplete on ${short.join(" and ")}` };
+      // And it counts only when both leave out the same accounts as bots (`--pulse-exclude`), in whatever order they list them.
+      const bots: string[][] = [];
+      for (const i of [0, 1]) {
+        const list = pulseBots(await this.read(i, "/api/status"));
+        if (list === null) return { claim: c.id, expected: c.value, got, ok: false, why: `${this.opts.nodes[i].name}'s pulse doesn't list the accounts it leaves out as bots (pulse.bots)` };
+        bots.push(list);
+      }
+      if (bots[0].join() !== bots[1].join()) {
+        const said = bots.map((list, i) => `${this.opts.nodes[i].name} leaves out ${list.length === 0 ? "none" : `[${list.join(", ")}]`}`);
+        return { claim: c.id, expected: c.value, got, ok: false, why: `the two nodes leave out different bots from the pulse: ${said.join(" and ")}` };
       }
     }
     if (got[0] !== got[1]) return { claim: c.id, expected: c.value, got, ok: false, why: `the two nodes disagree on ${c.id} (${got[0]} and ${got[1]})` };

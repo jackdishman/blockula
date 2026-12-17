@@ -153,7 +153,7 @@ test.describe("joining the Séance jury from the wallet", () => {
     // Not seated: unlock, preview, sign.
     seats.pop();
     await page.goto("/contribute");
-    await expect(leave).toContainText("returns your bond (10 FANG)");
+    await expect(leave).toContainText("gives your bond (10 FANG) back");
     await leave.getByRole("button", { name: "Unlock to sign" }).click();
     await leave.getByRole("button", { name: "Leave the jury" }).click();
     const preview = leave.getByTestId("action-preview");

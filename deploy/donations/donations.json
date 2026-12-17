@@ -13,8 +13,8 @@
   "dailyCapFang": "50000",
   "floorFang": "100",
   "maxWallets": 5,
-  "siweDomains": ["demo.blockula.app"],
-  "allowOrigins": ["https://demo.blockula.app"],
+  "siweDomains": ["demo.blockula.app", "wallet.blockula.app"],
+  "allowOrigins": ["https://demo.blockula.app", "https://wallet.blockula.app"],
   "clientIpHeader": "fly-client-ip",
   "anchor": false
 }

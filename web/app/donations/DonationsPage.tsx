@@ -54,7 +54,7 @@ export default function DonationsPage() {
     <main className="narrow stack-lg">
       <Link href="/" className="back">← Home</Link>
       <h1>Donations</h1>
-      <p className="m0">Donate USDC on Base to help pay for hosting. Linked accounts get {chainUnit()} as a thank-you. {chainUnit()} has no value.</p>
+      <p className="m0">Donate USDC on Base to help pay for hosting. Linked accounts get {chainUnit()} as a thank-you, and nobody trades it.</p>
       <div className="row-gap">
         <Link className="btn primary" href={to.donate()} data-testid="donations-donate">Donate</Link>
       </div>

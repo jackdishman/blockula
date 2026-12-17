@@ -16,7 +16,7 @@
 .cre-memo-hidden { font-style: italic; color: var(--dim); }
 .cre-memo-show { color: var(--ink-soft); text-decoration: underline; text-decoration-color: var(--hair); text-underline-offset: 3px; cursor: pointer; }
 .cre-memo-show:hover, .cre-memo-show:focus-visible { color: var(--blood); text-decoration-color: var(--blood); }
-.cre-memo-warn { font: 400 13px/1.5 var(--caps); letter-spacing: 0.06em; color: var(--ochre); border: 1px dashed currentColor; padding: 0 6px; }
+.cre-memo-warn { font: 400 11px/1.5 var(--mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--ochre); border: 1px dashed currentColor; padding: 0 6px; }
 
 /* Receive: the print toggle and the public-memo line. */
 .cre-print { display: flex; gap: 10px; align-items: baseline; font-size: 16px; cursor: pointer; }
@@ -33,13 +33,13 @@
 /* A claim's timeline: a list of steps, done ones solid, later ones hollow. */
 .cre-timeline { list-style: none; margin: 0; padding: 0; }
 .cre-step { position: relative; display: grid; grid-template-columns: minmax(0, 180px) minmax(0, 1fr); gap: 4px 14px; padding: 9px 0 9px 22px; border-bottom: 1px solid var(--hair); }
-.cre-step::before { content: ""; position: absolute; left: 2px; top: 15px; width: 10px; height: 10px; border-radius: 50%; background: var(--ink); }
-.cre-step.now::before { background: var(--ochre); }
-.cre-step.later::before { background: var(--paper-hi); border: 1.5px solid var(--dim); box-sizing: border-box; }
-.cre-step.skipped::before { background: var(--hair); }
+.cre-step::before { content: ""; position: absolute; left: 4px; top: 16px; width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
+.cre-step.now::before { background: var(--red2); }
+.cre-step.later::before { background: transparent; border: 1px solid var(--cream-3); box-sizing: border-box; }
+.cre-step.skipped::before { background: var(--line-strong); }
 .cre-step.skipped { color: var(--dim); }
-.cre-step-label { font: 400 16px var(--caps); letter-spacing: 0.06em; }
-.cre-step-when { font-size: 16px; color: var(--ink-soft); overflow-wrap: anywhere; }
+.cre-step-label { font: 400 12px/24px var(--mono); letter-spacing: 0.1em; text-transform: uppercase; }
+.cre-step-when { font-size: 15px; color: var(--ink-soft); overflow-wrap: anywhere; }
 @media (max-width: 560px) {
   .cre-step { grid-template-columns: minmax(0, 1fr); }
 }

@@ -183,7 +183,7 @@ function Claims({ p }: { p: ProgramSection }) {
         ) : null}
         {returns.map((r, i) => (
           <li key={`r${i}`}>
-            <Acct address={r.program} /> · <Named text={r.untrusted_method} /> returned <Hex data={r.data} />
+            <Acct address={r.program} /> · <Named text={r.untrusted_method} /> gave back <Hex data={r.data} />
             {big(r.value) > 0n && (
               <span className="dim small">
                 {" "}
@@ -199,7 +199,7 @@ function Claims({ p }: { p: ProgramSection }) {
         ))}
         {omitted && (
           <li className="dim">
-            {Number(omitted.events).toLocaleString("en-US")} events and {Number(omitted.return_bytes).toLocaleString("en-US")} bytes of return data were left out of this receipt (the block&apos;s claims budget): its facts are all here.
+            {Number(omitted.events).toLocaleString("en-US")} events and {Number(omitted.return_bytes).toLocaleString("en-US")} bytes of output were left out of this receipt (the block&apos;s claims budget): its facts are all here.
           </li>
         )}
       </ul>

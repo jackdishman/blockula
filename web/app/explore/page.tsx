@@ -105,15 +105,15 @@ export default function ExplorePage() {
               </>
             }
           />
-          <Stat v={age == null ? "—" : `${(age / 1000).toFixed(1)}s`} k="since the last block" />
-          <Stat v={avg == null ? "—" : `${avg.toFixed(2)}s`} k={`average over ${blocks.length} blocks`} />
-          <Stat v={s?.active_validators ?? "—"} k={<><Link href={to.program("validators")}>validators</Link> in <Term k="epoch" /> {s?.epoch ?? "…"}</>} />
+          <Stat v={age == null ? "·" : `${(age / 1000).toFixed(1)}s`} k="since the last block" />
+          <Stat v={avg == null ? "·" : `${avg.toFixed(2)}s`} k={`average over ${blocks.length} blocks`} />
+          <Stat v={s?.active_validators ?? "·"} k={<><Link href={to.program("validators")}>validators</Link> in <Term k="epoch" /> {s?.epoch ?? "…"}</>} />
         </div>
         <div className="figures">
           <Stat v={<Fang display={s?.supply_display} short />} k="total supply" />
           <Stat v={<Fang display={s?.burned_display} />} k={<Term k="burned" />} />
-          <Stat v={s?.accounts?.toLocaleString("en-US") ?? "—"} k={<Link href={to.boos()} data-testid="pulse-people">accounts</Link>} />
-          <Stat v={s?.names?.toLocaleString("en-US") ?? "—"} k={<Link href={to.boos()}>.boo names</Link>} />
+          <Stat v={s?.accounts?.toLocaleString("en-US") ?? "·"} k={<Link href={to.boos()} data-testid="pulse-people">accounts</Link>} />
+          <Stat v={s?.names?.toLocaleString("en-US") ?? "·"} k={<Link href={to.boos()}>.boo names</Link>} />
           <Stat v={mempool.data?.count ?? s?.mempool ?? 0} k={<Term k="mempool">waiting</Term>} />
         </div>
         <div className="row-between small dim pad-row">

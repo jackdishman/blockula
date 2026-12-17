@@ -216,7 +216,7 @@ export function fangField(raw: string | string[] | undefined, what: string): big
 /** What a call's form says, read: its input (hex), the FANG it sends (only to a payable method) and its storage limit, drops. */
 export function checkCall(spec: ProgramCallSpec, draft: Draft, prefix: string): { input: string; value: bigint; storageLimit: bigint } {
   const input = encodeDraft(spec, draft, prefix);
-  const value = spec.payable ? fangField(draft.value, "Value") : 0n;
+  const value = spec.payable ? fangField(draft.value, "Amount sent with the call") : 0n;
   const storageLimit = fangField(draft.storage_limit, "Storage limit");
   return { input, value, storageLimit };
 }

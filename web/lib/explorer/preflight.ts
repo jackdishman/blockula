@@ -394,7 +394,7 @@ export function preflightInput(tx: Built, signer: string, r: Reads, intent?: str
   const years = BigInt(Number.isSafeInteger(action.years) ? (action.years as number) : 1);
   const extra =
     name && action.type === "register_name"
-      ? { drops: big(name.price), to: treasury, why: `${name.name}'s price` }
+      ? { drops: big(name.price), to: treasury, why: `${name.name}'s cost` }
       : name && action.type === "renew_name" && name.renewal_price
         ? { drops: big(name.renewal_price) * years, to: treasury, why: `renewing ${name.name} for ${years} year${years === 1n ? "" : "s"}` }
         : bond

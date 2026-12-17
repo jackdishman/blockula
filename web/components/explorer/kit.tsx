@@ -64,7 +64,7 @@ const plain = (s: string) => s.replace(/^[\p{Extended_Pictographic}️‍]+\s*/u
 
 /** Display text for an account label: its name, a system account's label, or its short address. */
 export function whoText(who: Label | Holding | null | undefined) {
-  if (!who) return "—";
+  if (!who) return "·";
   if ("holding" in who) return who.name;
   if (who.name) return isSystem(who.name) ? plain(who.name) : who.name;
   return who.short;
@@ -72,7 +72,7 @@ export function whoText(who: Label | Holding | null | undefined) {
 
 /** An account, by name, linking to its page. Program holdings (escrow, bonds) aren't accounts. */
 export function Who({ who, me, link = true }: { who: Label | Holding | null | undefined; me?: string | null; link?: boolean }) {
-  if (!who) return <span className="dim">—</span>;
+  if (!who) return <span className="dim">·</span>;
   if ("holding" in who) return <span className="who-link holding">{who.name}</span>;
   const named = !!who.name && !isSystem(who.name);
   const inner = named ? (
@@ -149,7 +149,7 @@ export function Stat({ v, k }: { v: ReactNode; k: ReactNode }) {
  * would crowd a column (`short`). The exact amount is in the tooltip.
  */
 export function Fang({ display, short = false }: { display: string | undefined; short?: boolean }) {
-  if (!display) return <>—</>;
+  if (!display) return <>·</>;
   const [n, unit = ""] = display.split(" ");
   const [w, f = ""] = n.split(".");
   if (!/^\d+$/.test(w)) return <>{display}</>;
@@ -170,9 +170,9 @@ export function StatusPill({ status, children }: { status: string; children?: Re
   return <span className={`pill ${STATUS_CLASS[status] ?? "pending"}`}>{children ?? status.replace(/_/g, " ")}</span>;
 }
 
-export function Section({ title, aside, children, className = "" }: { title: ReactNode; aside?: ReactNode; children: ReactNode; className?: string }) {
+export function Section({ title, aside, children, className = "", id }: { title: ReactNode; aside?: ReactNode; children: ReactNode; className?: string; id?: string }) {
   return (
-    <section className={`card ${className}`}>
+    <section className={`card ${className}`} id={id}>
       <div className="card-head">
         <h2>{title}</h2>
         {aside}

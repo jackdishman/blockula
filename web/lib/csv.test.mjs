@@ -42,5 +42,5 @@ test("rows a transaction can't fully account for say so: v1 kinds, a tip, an acc
   assert.deepEqual([staked[3], staked[4], staked[6], staked[8]], ["out", "Stake with val.boo", "-20.000004", "yes"]);
   assert.deepEqual([claimed[3], claimed[6], claimed[8]], ["in", "999.999996", "yes"]);
   assert.deepEqual([renewed[6], renewed[8]], ["-0.000004", "no"]);
-  assert.match(lines[4], /renewal price went to the treasury/);
+  assert.match(lines[4], /renewal cost went to the treasury/);
 });

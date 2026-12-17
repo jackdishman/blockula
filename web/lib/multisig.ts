@@ -178,7 +178,7 @@ export function readCosignLink(params: { get(key: string): string | null }, pref
   if (!account || !id) return { ok: false, problem: "This link doesn't say which shared account and proposal it's about." };
   if (!isAddress(account, prefix)) return { ok: false, problem: `This link's account isn't a ${prefix}1… address. A co-sign link names the shared account by its address, never by a name.` };
   if (!/^\d{1,15}$/.test(id)) return { ok: false, problem: "This link's proposal number isn't one." };
-  if (digest && !DIGEST.test(digest)) return { ok: false, problem: "This link's digest isn't one (64 characters of 0–9 and a–f)." };
+  if (digest && !DIGEST.test(digest)) return { ok: false, problem: "This link's digest isn't one (64 characters of 0 to 9 and a to f)." };
   return { ok: true, account, id: Number(id), digest: digest || null };
 }
 
@@ -272,7 +272,7 @@ export function removeKeySpec(): ActionSpec {
     params: [{ key: "key_id", label: "Key id", type: "key_id", placeholder: "64 hex characters" }],
     build: (v) => {
       const key_id = String(v.key_id).toLowerCase();
-      if (!KEY_ID.test(key_id)) throw new Error("A key id is 64 characters of 0–9 and a–f.");
+      if (!KEY_ID.test(key_id)) throw new Error("A key id is 64 characters of 0 to 9 and a to f.");
       return { type: "remove_key", key_id };
     },
     describe: (r) => `Remove key ${String(r.key_id || "…").slice(0, 12)}…`,

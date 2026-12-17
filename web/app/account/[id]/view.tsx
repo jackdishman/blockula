@@ -158,7 +158,7 @@ export default function AccountPage() {
 
       <div className="cols">
         <div className="stack-lg">
-          <Section title="Money in &amp; out" aside={flows.counted ? <span className="dim small">last {plural(flows.counted, "transaction")}{flows.from != null ? ` · blocks #${flows.from}–#${flows.to}` : ""}</span> : null}>
+          <Section title="Money in &amp; out" aside={flows.counted ? <span className="dim small">last {plural(flows.counted, "transaction")}{flows.from != null ? ` · blocks #${flows.from} to #${flows.to}` : ""}</span> : null}>
             {flows.rows.length ? (
               <>
                 <FlowChart rows={flows.rows} me={me?.address} />
@@ -177,7 +177,7 @@ export default function AccountPage() {
                 </div>
                 {flows.unseen > 0 && (
                   <p className="card-note">
-                    {plural(flows.unseen, "of these", "of these")} may also have moved FANG the transaction itself doesn&apos;t record (a name&apos;s price, a bounty, a bond, the fee for opening a recipient&apos;s account). Open one to see what&apos;s known.
+                    {plural(flows.unseen, "of these", "of these")} may also have moved FANG the transaction itself doesn&apos;t record (a name&apos;s cost, a bounty, a bond, the fee for opening a recipient&apos;s account). Open one to see what&apos;s known.
                   </p>
                 )}
                 <Link className="small block mt-10" href={to.trace(name ?? addr)}>

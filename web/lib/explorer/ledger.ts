@@ -79,8 +79,8 @@ const ESCROW: Record<string, (tx: TxDetail) => Holding> = {
 
 /** What else a kind moves that its fields don't carry. */
 const UNSEEN: Record<string, string> = {
-  register_name: "The name's price went to the treasury. The transaction doesn't carry the amount.",
-  renew_name: "The renewal price went to the treasury. The transaction doesn't carry the amount.",
+  register_name: "The name's cost went to the treasury. The transaction doesn't carry the amount.",
+  renew_name: "The renewal cost went to the treasury. The transaction doesn't carry the amount.",
   award_hunt: "The hunt's escrow paid the bounty to the winner (see the hunt for the amount); if that opened the winner's account, the account-creation fee burned from the sender too.",
   cancel_hunt: "The hunt's escrow refunded every funder what they put in.",
   submit_claim: "A refundable claim bond was held from the sender.",
@@ -117,7 +117,7 @@ const NOTES: Record<string, (tx: TxDetail) => string | null> = {
   // Programs (protocol v2): what the receipt's facts don't say in a line. Never a method name or anything a program wrote.
   upload_code: () => "Code and interface are stored by their hashes; a deposit for each one that's new is bonded for good (v0 has no way to take it back). The code is usable from the next block.",
   create_program: () => "Creates the program at an address made from the sender and this transaction's nonce, bonds a deposit for its record for good, and burns the account creation fee when nothing held an account at that address.",
-  call_program: () => "A call pays for the fuel it reserves whether or not it uses it, and a failed call still pays that fee. What the programs return and emit are their own claims: the chain checks none of it.",
+  call_program: () => "A call pays for the fuel it reserves whether or not it uses it, and a failed call still pays that fee. What the programs give back and emit are their own claims: the chain checks none of it.",
   programs_pause: () => "A pause vote moves nothing but its fee: programs pause once enough validators have signed.",
 };
 
@@ -219,7 +219,7 @@ function programEffects(tx: TxDetail, from: Label, fee: bigint, tip: bigint | nu
   if (outside.creation > 0n) parts.push("account-creation fee");
   if (mine < 0n) parts.push("what its programs took");
   const why = parts.length === 1 ? "fee" : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
-  const changes: Change[] = [{ who: from, delta: mine - fee - out, why: mine > 0n ? `${why}, less what its programs returned` : why }];
+  const changes: Change[] = [{ who: from, delta: mine - fee - out, why: mine > 0n ? `${why}, less what its programs paid back` : why }];
   for (const [address, change] of vm) if (address !== from.address && change !== 0n) changes.push({ who: labelOf(address), delta: change, why: change > 0n ? "paid by its programs" : "taken by its programs" });
   if (outside.record > 0n) changes.push({ who: holding("program-record", "Program record deposit, bonded"), delta: outside.record, why: "bonded for good" });
   if (outside.upload > 0n) changes.push({ who: holding("code-deposit", "Code storage deposit, bonded"), delta: outside.upload, why: "bonded for good" });

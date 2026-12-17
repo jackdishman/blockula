@@ -194,9 +194,9 @@ test("without a faucet, the checklist says to share your address, then your name
   await expect(share.getByRole("link", { name: "Receive" })).toHaveAttribute("href", "/receive");
   node.names.set("vlad", account);
   await expect(share).toHaveText("Someone has to send you some: share your name, vlad.boo, from Receive.");
-  // Sending is signed post-quantum, and final within seconds on any chain.
+  // Sending is signed post-quantum, and final once its block is, on any chain.
   await page.getByRole("button", { name: /Send your first payment/ }).click();
-  await expect(checklist).toContainText("A payment is signed with your post-quantum key and final within seconds.");
+  await expect(checklist).toContainText("A payment is signed with your post-quantum key and final once its block is.");
   // The coding agent's prompt asks for coins instead of the faucet.
   await saveProgress(page, account, { done: [...BASICS, ...FURTHER, "invite", "validator", "agent"] });
   await expect(page.getByTestId("agent-prompt")).toContainText("This chain has no faucet: ask me to send your wallet some FANG.");

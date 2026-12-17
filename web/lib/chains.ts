@@ -121,7 +121,7 @@ export function publicNameProblem(host: string): string | null {
   const h = host.toLowerCase();
   if (h.startsWith("[") || h.includes(":")) return "is an IPv6 address: use a DNS name";
   if (/^\d{1,3}(\.\d{1,3}){3}$/.test(h)) return "is an IP address: use a DNS name (passkeys need one)";
-  if (!DNS_NAME.test(h)) return "isn't a DNS name like chain.example.org";
+  if (!DNS_NAME.test(h)) return "isn't a DNS name like chain.your-domain.org";
   if (LOCAL_SUFFIX.test(h)) return "is a local or reserved name nobody else can reach";
   return null;
 }
@@ -172,13 +172,13 @@ export function checkChain(file: string, raw: unknown): string[] {
   for (const k of Object.keys(c)) if (!known.has(k)) errors.push(`has a field this directory doesn't take: ${k}`);
   for (const k of REQUIRED_FIELDS) if (!(k in c)) errors.push(`is missing ${k}`);
 
-  if (typeof c.chain_id !== "string" || c.chain_id.length < 2 || c.chain_id.length > 40 || !CHAIN_ID.test(c.chain_id)) errors.push("chain_id must be 2–40 of a–z, 0–9 and single dashes (like jack-in-the-block)");
+  if (typeof c.chain_id !== "string" || c.chain_id.length < 2 || c.chain_id.length > 40 || !CHAIN_ID.test(c.chain_id)) errors.push("chain_id must be 2 to 40 of a to z, 0 to 9 and single dashes (like jack-in-the-block)");
   else {
     if (file !== `${c.chain_id}.json`) errors.push(`the file must be named ${c.chain_id}.json, after its chain_id`);
     if (!ours && soundsOfficial(c.chain_id)) errors.push("chain_id reads as Blockula's own: pick one of your chain's");
   }
   if (text(errors, "name", c.name, MAX_NAME_BYTES, true) && !ours && soundsOfficial(c.name)) errors.push("name reads as Blockula itself, or as official: the directory lists chains boos run, not the project's");
-  if (typeof c.token !== "string" || !/^[A-Z][A-Z0-9]{1,7}$/.test(c.token)) errors.push("token must be 2–8 of A–Z and 0–9, starting with a letter (like JACK)");
+  if (typeof c.token !== "string" || !/^[A-Z][A-Z0-9]{1,7}$/.test(c.token)) errors.push("token must be 2 to 8 of A to Z and 0 to 9, starting with a letter (like JACK)");
   if (text(errors, "description", c.description, MAX_DESCRIPTION) && !ours && soundsOfficial(c.description)) errors.push("description reads as Blockula itself, or as official");
   if (typeof c.genesis_hash !== "string" || !/^[0-9a-f]{64}$/.test(c.genesis_hash)) errors.push("genesis_hash must be 64 lowercase hex characters (`/api/status`'s genesis_hash)");
   if (typeof c.validators_wanted !== "boolean") errors.push("validators_wanted must be true or false");
@@ -203,7 +203,7 @@ export function checkChain(file: string, raw: unknown): string[] {
 
   if (c.p2p !== undefined) {
     const m = typeof c.p2p === "string" ? /^([^:\s]+):(\d{1,5})$/.exec(c.p2p) : null;
-    if (!m || Number(m[2]) < 1 || Number(m[2]) > 65535) errors.push("p2p must be host:port (like chain.example.org:30300)");
+    if (!m || Number(m[2]) < 1 || Number(m[2]) > 65535) errors.push("p2p must be host:port (like chain.your-domain.org:30300)");
     else {
       const why = p2pHostProblem(m[1]);
       if (why) errors.push(`p2p's host ${m[1]} ${why}`);

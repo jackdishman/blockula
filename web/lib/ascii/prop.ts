@@ -51,7 +51,8 @@ export function mountProp(canvas: HTMLCanvasElement, kind: PropKind, opts: PropO
     cells.clear();
     view.render(scene, frame, cells, 0, 0, cells.cols, cells.rows, glyphs.cw, glyphs.ch, light, 1, zoom);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    cells.paint(ctx, glyphs, Math.floor((canvas.width - cells.cols * glyphs.cw) / 2), Math.floor((canvas.height - cells.rows * glyphs.ch) / 2));
+    // Cream ink on the dark page, held back so a prop never outshines the page's one primary action.
+    cells.paint(ctx, glyphs, Math.floor((canvas.width - cells.cols * glyphs.cw) / 2), Math.floor((canvas.height - cells.rows * glyphs.ch) / 2), 0.6);
   };
 
   const step = (t: number, dt: number) => {

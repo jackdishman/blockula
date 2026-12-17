@@ -1,10 +1,10 @@
-// The project site built without NEXT_PUBLIC_DEMO_NODE and with no chains listed: the demo section
-// rests, the directory shows its empty state, the page talks to no node at all, and everything
-// else is there.
+// The project site built without NEXT_PUBLIC_DEMO_NODE and with no chains listed: the home page
+// shows no readout, the directory shows its empty state, the site talks to no node at all, and
+// everything else is there.
 import { expect, test } from "@playwright/test";
 import { cspViolations, watchCsp } from "./helpers";
 
-test("with no demo configured, the demo rests and the page talks to no node", async ({ page }) => {
+test("with no public chain node configured, the home page reads nothing and shows no readout", async ({ page }) => {
   await watchCsp(page);
   const fetches: string[] = [];
   page.on("request", (r) => {
@@ -12,17 +12,20 @@ test("with no demo configured, the demo rests and the page talks to no node", as
   });
   const res = await page.goto("/");
   expect(res?.headers()["content-security-policy"]).toContain("connect-src 'self';");
-  const resting = page.getByTestId("demo-resting");
-  await expect(resting).toContainText("The demo chain is resting");
-  await expect(resting).toContainText("no demo running");
-  await expect(page.getByTestId("demo-wallet")).toHaveCount(0);
-  // The hero still gives the install (the MCP's own demo network), but no guestbook link without a demo node.
-  await expect(page.getByTestId("hero-install").locator(".landing-cmd code")).toHaveText("claude mcp add blockula -- npx -y @blockula/mcp --network demo");
-  await expect(page.getByTestId("hero-guestbook")).toHaveCount(0);
-  await expect(page.getByTestId("agents").getByRole("heading", { level: 3 })).toHaveCount(4);
-  await expect(page.getByTestId("connect-input")).toBeVisible();
-  await expect(page.locator("#start .landing-cmd")).toHaveCount(2);
-  // No chains listed (e2e/fixtures/chains-empty): the directory says how to be the first.
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("A post-quantum blockchain built for agents.");
+  await expect(page.getByTestId("site-readout")).toHaveCount(0);
+  // The wallet link is the site's constant (web/lib/site.ts WALLET_URL), not the node's.
+  await expect(page.getByTestId("site-wallet-cta")).toHaveAttribute("href", "https://demo.blockula.app/wallet/");
+  await expect(page.locator("#run .landing-cmd")).toHaveCount(2);
+  await page.waitForTimeout(500);
+  expect(fetches).toEqual([]);
+  expect(await cspViolations(page)).toEqual([]);
+});
+
+test("with no chains listed, /chains says how to be the first", async ({ page }) => {
+  await watchCsp(page);
+  await page.goto("/chains");
+  await expect(page.getByRole("heading", { name: "Chains you can join", level: 1 })).toBeVisible();
   const empty = page.getByTestId("chains-empty");
   await expect(empty).toContainText("No chains listed yet");
   await expect(empty).toContainText("List it on blockula.app");
@@ -30,12 +33,10 @@ test("with no demo configured, the demo rests and the page talks to no node", as
   await expect(page.getByTestId("chain-list")).toHaveCount(0);
   await expect(page.getByTestId("chains-list-yours")).toBeVisible();
   await expect(page.getByTestId("contribute-prompt")).toContainText("Contribute to Blockula");
-  await page.waitForTimeout(500);
-  expect(fetches).toEqual([]);
   expect(await cspViolations(page)).toEqual([]);
 });
 
-test("without a demo node, /x still explains how to link and does not point at a demo wallet", async ({ page }) => {
+test("without a public chain node, /x still explains how to link and points at no wallet", async ({ page }) => {
   await watchCsp(page);
   const res = await page.goto("/x");
   expect(res?.status()).toBe(200);

@@ -75,7 +75,7 @@ export default function LeaderboardPage() {
         <span className="eyebrow">Who&apos;s haunting</span>
         <h1>The leaderboard</h1>
         <span className="sub">
-          Three boards worked out in your browser from the chain&apos;s public history. They count what the chain recorded, nothing more, and {chainUnit()} and Soul have no value.
+          Three boards worked out in your browser from the chain&apos;s public history. They count what the chain recorded and nothing more. {chainUnit()} is a thank-you, and Soul is a reputation score.
         </span>
       </div>
       <SignersBoard />
@@ -195,7 +195,7 @@ function PlayersBoard() {
   const { txs, error: historyError } = useHistory(owner);
   const rows = owner && txs ? playersOf(txs, owner) : [];
   return (
-    <Section title="Trick or treat" aside={<Link href={to.account(`${TRICKORTREAT_NAME}.boo`)}>{TRICKORTREAT_NAME}.boo</Link>}>
+    <Section id="trick-or-treat" title="Trick or treat" aside={<Link href={to.account(`${TRICKORTREAT_NAME}.boo`)}>{TRICKORTREAT_NAME}.boo</Link>}>
       {missing ? (
         <p className="dim" data-testid="players-empty">{missingText(TRICKORTREAT_NAME, missing)}</p>
       ) : error && !loading ? (

@@ -8,7 +8,7 @@ import { formatFang, parseFang, type Tx } from "@blockula/sdk";
 import type { Page, Route } from "@playwright/test";
 import { RPC } from "./env";
 import { addressOf, OTHER_VALIDATOR, VALIDATOR } from "./mock-node";
-import { createWallet, cspViolations, expect, test, watchCsp } from "./helpers";
+import { createWallet, cspViolations, expect, openMore, test, watchCsp } from "./helpers";
 
 const ALICE = addressOf("a1".repeat(32));
 const BOBBY = addressOf("b2".repeat(32));
@@ -207,7 +207,7 @@ test("moving stake to another validator: a review first, then the pool shares ar
     return json(route, { id });
   });
   await createWallet(page);
-  await page.getByRole("link", { name: "Stake", exact: true }).click();
+  await (await openMore(page)).getByRole("link", { name: "Stake", exact: true }).click();
   await page.getByLabel("Validator").selectOption(VALIDATOR);
   await page.getByLabel("Amount to delegate").fill("25");
   await page.getByRole("button", { name: /^Delegate 25 FANG to/ }).click();

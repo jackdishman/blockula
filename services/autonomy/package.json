@@ -9,15 +9,20 @@
   "scripts": {
     "build": "tsc",
     "typecheck": "tsc --noEmit -p tsconfig.test.json",
-    "test": "tsc --noEmit -p tsconfig.test.json && tsx test/money.ts && tsx test/audit.ts && tsx test/base.ts && tsx test/budget.ts && tsx test/linter.ts && tsx test/drafts.ts && tsx test/factcheck.ts && tsx test/xguard.ts && tsx test/bot-account.ts && tsx test/multisig.ts && tsx test/shadow.ts",
+    "test": "tsc --noEmit -p tsconfig.test.json && tsx test/money.ts && tsx test/audit.ts && tsx test/base.ts && tsx test/budget.ts && tsx test/linter.ts && tsx test/drafts.ts && tsx test/factcheck.ts && tsx test/xguard.ts && tsx test/bot-account.ts && tsx test/multisig.ts && tsx test/control.ts && tsx test/spender.ts && tsx test/drafter.ts && tsx test/hunt-guard.ts && tsx test/governance.ts && tsx test/x-control.ts && tsx test/poster.ts && tsx test/openrouter.ts && tsx test/base-tx.ts && tsx test/autonomous-loop.ts && tsx test/memory-tasks.ts && tsx test/shadow.ts",
     "shadow": "tsx src/cli.ts shadow",
     "mark-posted": "tsx src/cli.ts mark-posted",
     "verify-log": "tsx src/cli.ts verify-log",
+    "rollout": "tsx src/cli.ts rollout",
+    "multisig-check": "tsx src/cli.ts multisig-check",
+    "memory": "tsx src/cli.ts memory",
+    "tasks": "tsx src/cli.ts tasks",
+    "x-token": "tsx src/cli.ts x-token",
     "bot-account": "tsx src/bot-account.ts"
   },
   "license": "MIT",
   "dependencies": {
-    "@blockula/sdk": "1.0.17"
+    "@blockula/sdk": "1.0.18"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

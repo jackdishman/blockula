@@ -53,7 +53,7 @@ export function checkField(p: Pick<Param, "type" | "optional" | "max">, raw: str
     case "validator":
       return checkAccount(v, prefix);
     case "name":
-      return /^[a-z0-9](?:[a-z0-9-]{1,30}[a-z0-9])(\.boo)?$/i.test(v) ? null : "3 to 32 of a–z, 0–9 and dashes, not starting or ending with a dash.";
+      return /^[a-z0-9](?:[a-z0-9-]{1,30}[a-z0-9])(\.boo)?$/i.test(v) ? null : "3 to 32 of a to z, 0 to 9 and dashes, not starting or ending with a dash.";
     case "int":
       return /^\d+$/.test(v) && Number.isSafeInteger(Number(v)) ? null : "A whole number.";
     case "years":
@@ -65,7 +65,7 @@ export function checkField(p: Pick<Param, "type" | "optional" | "max">, raw: str
     case "repo":
       return /^[\w.-]+\/[\w.-]+$/.test(v) ? null : "Like owner/name.";
     case "key_id":
-      return /^[0-9a-f]{64}$/.test(v.toLowerCase()) ? null : "64 characters of 0–9 and a–f.";
+      return /^[0-9a-f]{64}$/.test(v.toLowerCase()) ? null : "64 characters of 0 to 9 and a to f.";
     case "text":
       return p.max && utf8(v) > p.max ? `At most ${p.max} bytes.` : null;
     case "x_handle":

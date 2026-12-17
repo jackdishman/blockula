@@ -161,7 +161,7 @@ test.describe("calling a deployed program", () => {
     // A payable method takes a value; the review counts it in the total.
     const tip = await method(page, "call", "tip");
     await tip.getByLabel("note", { exact: true }).fill("for the castle");
-    await tip.getByLabel("Value", { exact: true }).fill("1.5");
+    await tip.getByLabel("Amount sent with the call", { exact: true }).fill("1.5");
     await tip.getByRole("button", { name: "Review" }).click();
     const tipReview = tip.getByTestId("call-review");
     await expect(tipReview.getByTestId("review-value")).toContainText("1.5");

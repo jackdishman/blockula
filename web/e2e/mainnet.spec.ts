@@ -5,7 +5,7 @@ import path from "node:path";
 import { MAINNET_GENESIS, MAINNET_RPC } from "./env";
 import { Wallet, encodeKeyGrant, parseFang } from "@blockula/sdk";
 import { addressOf } from "./mock-node";
-import { createWallet, expect, test } from "./helpers";
+import { createWallet, expect, openMore, test } from "./helpers";
 
 test("defaults to mainnet, pinned to blockula-1, with a plain badge", async ({ page, request }) => {
   await page.goto("/welcome");
@@ -14,7 +14,7 @@ test("defaults to mainnet, pinned to blockula-1, with a plain badge", async ({ p
   await expect(badge).toContainText("blockula-1");
   await expect(badge).toHaveClass(/\bmain\b/);
   // Mainnet and a local node; the testnet isn't offered unless configured.
-  await expect(page.getByRole("combobox", { name: "Network" }).locator("option")).toHaveText(["Mainnet", "Local node", "Custom node…"]);
+  await expect((await openMore(page)).getByRole("combobox", { name: "Network" }).locator("option")).toHaveText(["Mainnet", "Local node", "Custom node…"]);
   const csp = (await request.get("/welcome")).headers()["content-security-policy"];
   expect(csp).toContain(MAINNET_RPC);
   expect(csp).not.toContain("blockula-testnet.fly.dev");
