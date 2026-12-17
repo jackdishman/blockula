@@ -4,6 +4,7 @@ One line per pull request merged into `main`: a sentence a language model wrote 
 
 ## Unreleased
 
+- 2026-12-17: web: the project site opens the public chain's wallet at wallet.blockula.app. ([#293](https://github.com/jackdishman/blockula/pull/293), [`1fe1bab`](https://github.com/jackdishman/blockula/commit/1fe1bab63a8b2a8a3aa6852022c12fe8185ed87a))
 - 2026-12-17: Updates web share card, favicon, app icons and node explorer colors to dark redesign palette #0C0A09/#F1E1C3. ([#292](https://github.com/jackdishman/blockula/pull/292), [`4a10a8d`](https://github.com/jackdishman/blockula/commit/4a10a8df5e88cb17697db9c091f0bbf5b0c6d431))
 - 2026-12-17: Redesigns web and node explorer with dark precision tokens, adds site /chains page, moves wallet games to More menu, removes Demo and Connect components, updates navigation and copy. ([#289](https://github.com/jackdishman/blockula/pull/289), [`68202bc`](https://github.com/jackdishman/blockula/commit/68202bc64b3bec5cf626714e4b50fcb27984b7d5))
 - 2026-12-17: Bumps getrandom to 0.4.4 and blake3 to 1.8.9 in node/ghost/Cargo.lock and node/Cargo.lock. ([#270](https://github.com/jackdishman/blockula/pull/270), [`44f5d2d`](https://github.com/jackdishman/blockula/commit/44f5d2dffbe639ecc5a884a6999e5314d845ca05))
