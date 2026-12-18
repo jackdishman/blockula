@@ -4413,4 +4413,66 @@ pub(crate) mod tests {
         assert_eq!(fmt_fang(1_500_000_000), "1.5 FANG");
         assert_eq!(fmt_fang(DROPS_PER_FANG), "1 FANG");
     }
+
+    // ---- normalize_name: .boo names as the chain stores them ----
+
+    #[test]
+    fn normalize_name_accepts_and_refuses() {
+        for (input, bare) in [
+            ("jack", "jack"),
+            ("Jack.boo", "jack"),
+            ("JACK.BOO", "jack"),
+            ("jack.boo", "jack"),
+            ("abc", "abc"),
+            ("a-b", "a-b"),
+            ("a--b", "a--b"),
+            ("0x1", "0x1"),
+            ("boo", "boo"),
+            ("boo.boo", "boo"),
+            ("abcdefghijklmnopqrstuvwxyz012345", "abcdefghijklmnopqrstuvwxyz012345"),
+        ] {
+            assert_eq!(normalize_name(input).unwrap(), bare, "{input:?}");
+        }
+        for bad in [
+            "", "ab", "ab.boo", "-ab", "ab-", "-a-", " jack", "jack ", "jack\n", "ja ck", "jack.boo.boo",
+            ".boo", "jack.", "jack.bo", "jack_boo", "jack.boo ", "jäck", "\u{212A}im", "\u{130}im", "jack/boo",
+            "abcdefghijklmnopqrstuvwxyz0123456",
+        ] {
+            assert!(normalize_name(bad).is_err(), "{bad:?}");
+        }
+        // The suffix is only stripped once, from the end: a 32-character label with ".boo" is 36 bytes, within the field.
+        assert_eq!(normalize_name("abcdefghijklmnopqrstuvwxyz012345.boo").unwrap().len(), 32);
+        // Longer than the name field (64 bytes) is refused even when it would otherwise be a name.
+        assert!(normalize_name(&format!("{}{}", "a".repeat(61), ".boo")).is_err());
+    }
+
+    proptest::proptest! {
+        /// A valid bare label, with or without the suffix and in any ASCII case, normalizes to the
+        /// lowercase label, and normalizing that again changes nothing.
+        #[test]
+        fn normalize_name_is_idempotent_on_valid_names(label in "[a-z0-9]([a-z0-9-]{1,30}[a-z0-9])", suffix in proptest::prelude::any::<bool>(), upper in proptest::prelude::any::<bool>()) {
+            let mut input = label.clone();
+            if suffix {
+                input.push_str(NAME_SUFFIX);
+            }
+            if upper {
+                input = input.to_ascii_uppercase();
+            }
+            let n = normalize_name(&input).unwrap();
+            proptest::prop_assert_eq!(&n, &label);
+            proptest::prop_assert_eq!(normalize_name(&n).unwrap(), n);
+        }
+
+        /// Whatever comes in, an accepted name is a bare lowercase label of 3 to 32 characters from
+        /// a-z, 0-9 and '-', not starting or ending with '-', and nothing panics.
+        #[test]
+        fn normalize_name_only_returns_canonical_labels(input in "\\PC{0,80}") {
+            if let Ok(n) = normalize_name(&input) {
+                proptest::prop_assert!((3..=32).contains(&n.len()), "{:?}", input);
+                proptest::prop_assert!(n.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'), "{:?}", input);
+                proptest::prop_assert!(!n.starts_with('-') && !n.ends_with('-'), "{:?}", input);
+                proptest::prop_assert!(input.is_ascii() && input.trim() == input, "{:?}", input);
+            }
+        }
+    }
 }

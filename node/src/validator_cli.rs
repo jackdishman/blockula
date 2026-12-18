@@ -184,7 +184,9 @@ pub fn parse_fang(s: &str) -> Result<u64> {
         bail!("invalid FANG amount: {s}");
     }
     let frac = format!("{frac:0<9}");
-    Ok(whole.parse::<u64>()?.checked_mul(DROPS_PER_FANG).ok_or_else(|| anyhow!("amount too large"))? + frac.parse::<u64>()?)
+    let too_large = || anyhow!("amount too large");
+    let drops = whole.parse::<u64>()?.checked_mul(DROPS_PER_FANG).ok_or_else(too_large)?;
+    drops.checked_add(frac.parse::<u64>()?).ok_or_else(too_large)
 }
 
 /// A key file: a bare 32-byte hex seed (validator.key), or JSON with a `seed` field (the output of
@@ -1259,5 +1261,101 @@ pub(crate) mod tests {
         assert!(down.contains("doesn't answer at http://127.0.0.1:9") && down.contains("--node-not-running") && down.contains("--node-rpc"), "{down}");
         drop((rt, homes));
         std::fs::remove_dir_all(&root).ok();
+    }
+
+    // ---- parse_fang: the CLI's FANG amount strings, in drops ----
+
+    #[test]
+    fn parse_fang_reads_decimal_strings() {
+        let d = DROPS_PER_FANG;
+        for (text, drops) in [
+            ("0", 0),
+            ("1", d),
+            ("1.5", d + d / 2),
+            ("0.000000001", 1),
+            ("1.000000001", d + 1),
+            ("1.", d),
+            (" 2 ", 2 * d),
+            ("\t3\n", 3 * d),
+            ("007", 7 * d),
+            ("18446744073.709551615", u64::MAX),
+        ] {
+            assert_eq!(parse_fang(text).unwrap(), drops, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn parse_fang_refuses_what_isnt_an_amount() {
+        for bad in [
+            "", " ", ".", ".5", "-1", "+1", "1e3", "1E3", "1,5", "1_000", "0x10", "١", "1 000", "1.5.0", "1..5",
+            "1.0000000001", "NaN", "inf", "1.5 FANG", "FANG",
+        ] {
+            let err = parse_fang(bad).unwrap_err().to_string();
+            assert!(err.contains("invalid FANG amount"), "{bad:?}: {err}");
+        }
+        // Past what a u64 of drops holds, or past what the whole part can hold at all.
+        for big in ["18446744074", "99999999999999999999", "99999999999999999999999999"] {
+            assert!(parse_fang(big).is_err(), "{big:?}");
+        }
+        // Known bug, not fixed here: when the whole part fits but the drops don't
+        // (18446744073.709551616 up to 18446744073.999999999), the final `+` overflows. With
+        // overflow checks on (the release profile sets them) that panics instead of returning
+        // "amount too large". If this starts returning an error, the bug is fixed: assert the error.
+        let over = std::panic::catch_unwind(|| parse_fang("18446744073.709551616"));
+        assert!(matches!(over, Ok(Err(_)) | Err(_)));
+    }
+
+    /// `drops` as `fmt_fang` writes it, without the unit: "1.5" for 1_500_000_000.
+    fn plain_fang(drops: u64) -> String {
+        let s = fmt_fang(drops);
+        s.rsplit_once(' ').map(|(n, _)| n.to_string()).unwrap()
+    }
+
+    proptest::proptest! {
+        /// Every amount of drops, written out and read back, is the same amount.
+        #[test]
+        fn parse_fang_reads_back_what_fmt_fang_writes(drops in proptest::prelude::any::<u64>()) {
+            proptest::prop_assert_eq!(parse_fang(&plain_fang(drops)).unwrap(), drops);
+        }
+
+        /// Up to nine decimal places, with or without trailing zeros, give exactly those drops.
+        #[test]
+        fn parse_fang_is_exact_to_nine_places(whole in 0u64..18_000_000_000, frac in "[0-9]{0,9}") {
+            let text = if frac.is_empty() { whole.to_string() } else { format!("{whole}.{frac}") };
+            let padded: u64 = format!("{frac:0<9}").parse().unwrap();
+            proptest::prop_assert_eq!(parse_fang(&text).unwrap(), whole * DROPS_PER_FANG + padded);
+        }
+
+        /// Anything with a character that isn't a digit, a dot or surrounding whitespace is refused.
+        /// Amounts too large to be drops are left out: see the overflow bug in
+        /// `parse_fang_refuses_what_isnt_an_amount`.
+        #[test]
+        fn parse_fang_refuses_other_characters(s in "\\PC{0,40}") {
+            if s.trim().len() > 20 || s.chars().filter(|c| c.is_ascii_digit()).count() > 20 {
+                return Ok(());
+            }
+            let _ = parse_fang(&s);
+            if s.chars().any(|c| !(c.is_ascii_digit() || c == '.' || c.is_ascii_whitespace())) {
+                proptest::prop_assert!(parse_fang(&s).is_err(), "{:?}", s);
+            }
+        }
+    }
+
+    #[test]
+    fn parse_fang_refuses_amounts_past_u64_drops_without_panicking() {
+        // The whole part fits in a u64, but whole * DROPS_PER_FANG + frac doesn't: this used to
+        // overflow the final `+` and panic instead of returning an error.
+        for big in ["18446744073.709551616", "18446744073.8", "18446744073.999999999", " 18446744073.709551616 "] {
+            let r = std::panic::catch_unwind(|| parse_fang(big));
+            let r = r.unwrap_or_else(|_| panic!("{big:?} panicked"));
+            let err = r.expect_err(&format!("{big:?} should be refused")).to_string();
+            assert!(err.contains("amount too large"), "{big:?}: {err}");
+        }
+        // The largest amount that fits still parses.
+        assert_eq!(parse_fang("18446744073.709551615").unwrap(), u64::MAX);
+        // A whole part that doesn't fit in a u64 at all is still refused.
+        for big in ["18446744074", "18446744074.0", "99999999999999999999999"] {
+            assert!(parse_fang(big).is_err(), "{big:?}");
+        }
     }
 }

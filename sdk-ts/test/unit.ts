@@ -918,3 +918,19 @@ console.log(`✓ ${DV.trees.length} distribution trees (leaves, roots, proofs) m
   assert.equal(formatFang(-D), "-1 FANG");
   console.log("✓ amounts: decimal strings to nine places and bigint drops, round-tripped; floats that lost digits, exponents, signs and negative drops refused");
 }
+
+// ---- .boo names: bareName, the SDK's reading of node/src/types.rs `normalize_name` ----
+{
+  for (const [input, bare] of [["jack", "jack"], ["Jack.boo", "jack"], ["JACK.BOO", "jack"], ["jack.BOO", "jack"], ["abc", "abc"], ["a-b", "a-b"], ["boo.boo", "boo"], ["abcdefghijklmnopqrstuvwxyz012345", "abcdefghijklmnopqrstuvwxyz012345"]] as const) {
+    assert.equal(bareName(input), bare, JSON.stringify(input));
+  }
+  for (const bad of ["", "ab", "ab.boo", "-ab", "ab-", "ja ck", "jack.boo.boo", ".boo", "jack_", "jack/boo", "abcdefghijklmnopqrstuvwxyz0123456"]) {
+    assert.throws(() => bareName(bad), /names/, JSON.stringify(bad));
+  }
+  // Known difference from the node, not changed here: bareName trims surrounding whitespace and
+  // lowercases with Unicode rules, where normalize_name refuses spaces and anything non-ASCII.
+  // The node still refuses these, so a name typed this way fails when it's sent, not before.
+  assert.equal(bareName(" jack "), "jack");
+  assert.equal(bareName("\u212Aim"), "kim", "the Kelvin sign lowercases to k");
+  console.log("✓ .boo names: bareName lowercases, drops one .boo suffix, and refuses short, long and badly placed '-' names");
+}

@@ -135,5 +135,33 @@ class ClientTests(unittest.TestCase):
                 wallet.build({"type": "register_name", "name": "alice"})
 
 
+class NameTests(unittest.TestCase):
+    def test_bare_name_accepts_and_normalizes(self):
+        from blockula.encoding import bare_name
+        for name, bare in (("jack", "jack"), ("Jack.boo", "jack"), ("JACK.BOO", "jack"),
+                           ("jack.BOO", "jack"), ("abc", "abc"), ("a-b", "a-b"), ("a--b", "a--b"),
+                           ("0x1", "0x1"), ("boo.boo", "boo"), ("a" * 3, "aaa"), ("a" * 32, "a" * 32),
+                           ("a" * 32 + ".boo", "a" * 32)):
+            with self.subTest(name=name):
+                self.assertEqual(bare_name(name), bare)
+
+    def test_bare_name_refuses_bad_names(self):
+        from blockula.encoding import bare_name
+        for bad in ("", "ab", "ab.boo", "-ab", "ab-", "-a-", "ja ck", "jack.boo.boo", ".boo",
+                    "jack_", "jack/boo", "jäck", "a" * 33, "a" * 33 + ".boo"):
+            with self.subTest(name=bad), self.assertRaises(ValueError):
+                bare_name(bad)
+        for bad in (None, 5, b"jack"):
+            with self.subTest(name=bad), self.assertRaises(TypeError):
+                bare_name(bad)
+
+    def test_bare_name_strips_whitespace_unlike_the_node(self):
+        # Known difference, not changed here: bare_name strips surrounding whitespace and
+        # lowercases with Unicode rules, where the node's normalize_name refuses spaces and
+        # anything non-ASCII. The node still refuses these names when the tx is sent.
+        from blockula.encoding import bare_name
+        self.assertEqual(bare_name(" jack "), "jack")
+        self.assertEqual(bare_name("\u212Aim"), "kim", "the Kelvin sign lowercases to k")
+
 if __name__ == "__main__":
     unittest.main()

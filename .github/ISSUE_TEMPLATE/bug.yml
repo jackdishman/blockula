@@ -30,6 +30,7 @@ body:
       label: Network
       options:
         - A chain I or someone else made (blockula summon)
+        - The demo chain (blockula-demo-2)
         - A local chain (blockula dev or local-testnet.sh)
         - Another chain, or none
     validations:
@@ -39,7 +40,7 @@ body:
     attributes:
       label: Version
       description: "`blockula --version`, the npm package's version, or `version` and `git_sha` from the node's `/api/status`."
-      placeholder: "blockula 0.5.2 (git 1a2b3c4)"
+      placeholder: "blockula 1.0.17 (git 1a2b3c4)"
     validations:
       required: true
   - type: textarea

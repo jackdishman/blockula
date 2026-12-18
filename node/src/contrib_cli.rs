@@ -466,7 +466,12 @@ fn parse_soul(s: &str) -> Result<u64> {
     if whole.is_empty() || !whole.bytes().all(|b| b.is_ascii_digit()) || frac.len() > 3 || !frac.bytes().all(|b| b.is_ascii_digit()) {
         bail!("Soul is a number with up to 3 decimals, e.g. 10 or 2.5");
     }
-    Ok(whole.parse::<u64>()?.saturating_mul(crate::poc::SOUL) + format!("{frac:0<3}").parse::<u64>()?)
+    let milli: u64 = format!("{frac:0<3}").parse()?;
+    whole
+        .parse::<u64>()?
+        .checked_mul(crate::poc::SOUL)
+        .and_then(|w| w.checked_add(milli))
+        .ok_or_else(|| anyhow!("Soul amount too large"))
 }
 
 fn print_claim(c: &Value) {
@@ -1138,5 +1143,30 @@ mod tests {
         assert_eq!(parse_soul("0.001").unwrap(), 1);
         assert!(parse_soul("1.0001").is_err());
         assert!(parse_soul("-1").is_err());
+    }
+
+    #[test]
+    fn parse_soul_refuses_amounts_past_u64_without_panicking_or_saturating() {
+        // Too large to fit in a u64 of thousandths. These used to panic on the final `+`, or,
+        // with no fraction, come back silently as u64::MAX from `saturating_mul`.
+        for big in [
+            "18446744073709551.616",
+            "18446744073709551.999",
+            "18446744073709552",
+            "18446744073709552.001",
+            "18446744073709551615",
+            "18446744073709551615.5",
+            " 18446744073709552 ",
+        ] {
+            let r = std::panic::catch_unwind(|| parse_soul(big));
+            let r = r.unwrap_or_else(|_| panic!("{big:?} panicked"));
+            let err = r.expect_err(&format!("{big:?} should be refused")).to_string();
+            assert!(err.contains("too large"), "{big:?}: {err}");
+        }
+        // A whole part too large for a u64 at all is still refused.
+        assert!(parse_soul("18446744073709551616").is_err());
+        // The largest amount that fits still parses.
+        assert_eq!(parse_soul("18446744073709551.615").unwrap(), u64::MAX);
+        assert_eq!(parse_soul("18446744073709551").unwrap(), 18_446_744_073_709_551_000);
     }
 }

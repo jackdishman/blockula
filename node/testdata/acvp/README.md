@@ -32,7 +32,7 @@ That brings the ACVP part to about 1.2 MB (about 0.7 MB compressed in git), plus
 
 ## What runs, and against which code path
 
-| Group | Cases | Rust (`ml-dsa` 0.1.2) | TypeScript (`@noble/post-quantum` 0.7.1) |
+| Group | Cases | Rust (`ml-dsa` 0.1.2) | TypeScript (`@noble/post-quantum` 0.8.0) |
 |---|---|---|---|
 | ACVP keyGen tg2 (`KeyGen_internal`, seed) | 25 | `crypto::Keys::from_seed`, `pq::PrivateKey::from_seed_bytes` (public key); expanded secret key | `ml_dsa65.keygen` (public and secret key), `Wallet.fromSeed` |
 | ACVP sigGen tg5: external, pure, with context, deterministic | 15 | `pq::PrivateKey::sign` (context = namespace), `crypto::Keys::sign` when the context is empty, raw `sign_deterministic` | `ml_dsa65.sign({ context, extraEntropy: false })` |
@@ -61,15 +61,15 @@ Excluded on purpose:
 
 ## Pinned versions and audit status
 
-All checked on 2026-10-14. Each pinned version is the newest release.
+All checked on 2026-10-14. Since then newer releases have come out: `ml-dsa` 0.1.3 (2026-12-09). The pins are the versions this repo builds and tests with, not necessarily the newest releases.
 
 | Dependency | Pin | Audit status and advisories |
 |---|---|---|
-| `ml-dsa` (RustCrypto) | `=0.1.1` in `node/Cargo.toml` (released 2026-06-05) | README: "has never been independently audited". Advisories, all fixed before 0.1.0: [GHSA-hcp2-x6j4-29j7](https://github.com/advisories/GHSA-hcp2-x6j4-29j7) / CVE-2026-22705 (timing side channel in decomposition, ≤ rc.2), [GHSA-5x2r-hc65-25f9](https://github.com/advisories/GHSA-5x2r-hc65-25f9) / CVE-2026-24850 (repeated hint indices accepted, < rc.4), [GHSA-h37v-hp6w-2pp8](https://github.com/advisories/GHSA-h37v-hp6w-2pp8) (`UseHint` off by two when r0 = 0, ≤ rc.4). Its own dependencies (`module-lattice` 0.2.3, `hybrid-array` 0.4.15, `shake` 0.1.0, `signature` 3.0.0) are fixed by `node/Cargo.lock`. |
+| `ml-dsa` (RustCrypto) | `=0.1.2` in `node/Cargo.toml` (released 2026-10-31) | README: "has never been independently audited". Advisories, all fixed before 0.1.0: [GHSA-hcp2-x6j4-29j7](https://github.com/advisories/GHSA-hcp2-x6j4-29j7) / CVE-2026-22705 (timing side channel in decomposition, ≤ rc.2), [GHSA-5x2r-hc65-25f9](https://github.com/advisories/GHSA-5x2r-hc65-25f9) / CVE-2026-24850 (repeated hint indices accepted, < rc.4), [GHSA-h37v-hp6w-2pp8](https://github.com/advisories/GHSA-h37v-hp6w-2pp8) (`UseHint` off by two when r0 = 0, ≤ rc.4). Its own dependencies (`module-lattice` 0.2.3, `hybrid-array` 0.4.15, `shake` 0.1.0, `signature` 3.0.0) are fixed by `node/Cargo.lock`. |
 | `blake3` | `=1.8.7` | Addresses, key ids, block digests, state roots, long-namespace contexts. No advisories. |
 | `bech32` | `=0.12.0` | Address encoding, where a decoding bug would alias accounts. |
-| `@noble/post-quantum` | `0.7.1` in `sdk-ts/package.json` (released 2026-08-27) | README: "has not been independently audited yet"; self-audited at 0.6.1 (April 2026); no constant-time claim. No GitHub advisories. Pins its own dependencies exactly (`@noble/hashes`, `@noble/curves`, `@noble/ciphers` 2.4.0). |
-| `@noble/hashes` | `2.4.0` | Audited by Cure53 at 1.0.0 (January 2022), but that audit's scope excluded `blake3`, which the SDK uses for addresses and key ids. The cross-implementation vectors check its BLAKE3 against the Rust crate's. |
+| `@noble/post-quantum` | `0.8.0` in `sdk-ts/package.json` (released 2026-12-08) | README: "has not been independently audited yet"; self-audited at 0.6.1 (April 2026); no constant-time claim. No GitHub advisories. Pins its own dependencies exactly (`@noble/hashes`, `@noble/curves` 2.5.0). |
+| `@noble/hashes` | `2.5.0` | Audited by Cure53 at 1.0.0 (January 2022), but that audit's scope excluded `blake3`, which the SDK uses for addresses and key ids. The cross-implementation vectors check its BLAKE3 against the Rust crate's. |
 | `@scure/base` | `2.4.0` | Address encoding. Audited by Cure53 at 1.0.0, self-audited at 2.2.0. |
 
 Commonware (consensus, p2p, codec) is pinned separately at `=2026.9.0`. An external audit of the protocol ([docs/AUDIT_SCOPE.md](../../../docs/AUDIT_SCOPE.md)) would have to cover our use of both ML-DSA libraries.

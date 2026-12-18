@@ -17,8 +17,8 @@ body:
     id: address
     attributes:
       label: Your account address
-      description: The `tboo1…` address you'll claim from.
-      placeholder: tboo1…
+      description: The `boo1…` address you'll claim from.
+      placeholder: boo1…
     validations:
       required: true
   - type: input
