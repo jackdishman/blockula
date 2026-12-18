@@ -458,6 +458,20 @@ fn parse_soul(s: &str) -> Result<u64> {
         .ok_or_else(|| anyhow!("Soul amount too large"))
 }
 
+/// One entry's `amount` (in FANG) from a `blockula gov tree` entries file, in drops: a decimal
+/// string, or a whole JSON number of FANG. Either way an amount past u64 drops is refused, as
+/// `parse_fang` refuses it.
+fn tree_amount(e: &Value) -> Result<u64> {
+    let amount = &e["amount"];
+    if let Some(s) = amount.as_str() {
+        return parse_fang(s);
+    }
+    if let Some(n) = amount.as_u64() {
+        return n.checked_mul(DROPS_PER_FANG).ok_or_else(|| anyhow!("amount too large"));
+    }
+    bail!("every entry needs an amount in FANG: {e}")
+}
+
 /// A tree file (`blockula gov tree`).
 fn read_tree(path: &Path) -> Result<Value> {
     let v: Value = serde_json::from_slice(&std::fs::read(path).with_context(|| format!("reading {}", path.display()))?).with_context(|| format!("{} isn't JSON", path.display()))?;
@@ -573,7 +587,7 @@ pub fn gov(cmd: GovCmd, dir: &Path) -> Result<()> {
                 .iter()
                 .map(|e| {
                     let a = e["address"].as_str().filter(|a| crypto::is_address(a)).ok_or_else(|| anyhow!("every entry needs a lowercase boo1… address: {e}"))?;
-                    let amount = e["amount"].as_str().map(parse_fang).or_else(|| e["amount"].as_u64().map(|n| Ok(n * DROPS_PER_FANG))).ok_or_else(|| anyhow!("every entry needs an amount in FANG: {e}"))??;
+                    let amount = tree_amount(e)?;
                     Ok((a.to_string(), amount))
                 })
                 .collect::<Result<_>>()?;
@@ -1090,6 +1104,32 @@ mod tests {
         assert!(lied.iter().any(|l| l.contains("NOT what the node shows")) && !lied.join("\n").contains("multisig approve"), "{lied:?}");
         let told = multisig_lines(&m, &mallory, "http://n", &[(12, honest)].into_iter().collect());
         assert!(told.iter().any(|l| l.contains("Pay 10,000,000 FANG from the treasury")) && told.join("\n").contains("multisig approve 5"), "{told:?}");
+    }
+
+    #[test]
+    fn tree_amounts_past_u64_drops_are_refused_whether_a_number_or_a_string() {
+        let entry = |amount: Value| json!({ "address": "boo1x", "amount": amount });
+        // A JSON number used to panic here ("attempt to multiply with overflow").
+        for big in [18_446_744_074u64, 18_446_744_075, 1 << 40, u64::MAX] {
+            let r = std::panic::catch_unwind(|| tree_amount(&entry(json!(big))));
+            let r = r.unwrap_or_else(|_| panic!("{big} panicked"));
+            let err = r.expect_err(&format!("{big} should be refused")).to_string();
+            assert!(err.contains("too large"), "{big}: {err}");
+            assert!(tree_amount(&entry(json!(big.to_string()))).is_err(), "{big} as a string");
+        }
+        // The largest whole amount that fits, and ordinary amounts, as a number or a string.
+        assert_eq!(tree_amount(&entry(json!(18_446_744_073u64))).unwrap(), 18_446_744_073 * DROPS_PER_FANG);
+        assert_eq!(tree_amount(&entry(json!(5))).unwrap(), 5 * DROPS_PER_FANG);
+        assert_eq!(tree_amount(&entry(json!("5"))).unwrap(), 5 * DROPS_PER_FANG);
+        assert_eq!(tree_amount(&entry(json!("1.5"))).unwrap(), DROPS_PER_FANG + DROPS_PER_FANG / 2);
+        assert_eq!(tree_amount(&entry(json!(0))).unwrap(), 0);
+        // Anything that isn't an amount is still refused, with the entry in the message.
+        for bad in [json!(1.5), json!(-1), json!(true), json!(null), json!([1])] {
+            let err = tree_amount(&entry(bad.clone())).unwrap_err().to_string();
+            assert!(err.contains("every entry needs an amount in FANG"), "{bad}: {err}");
+        }
+        assert!(tree_amount(&json!({ "address": "boo1x" })).is_err());
+        assert!(tree_amount(&entry(json!("1e3"))).is_err());
     }
 
     #[test]
