@@ -897,6 +897,30 @@ console.log(`✓ ${DV.trees.length} distribution trees (leaves, roots, proofs) m
   assert.throws(() => parseFang(9007199254740993), /too large for a number/);
   assert.throws(() => parseFang(2 ** 60), /too large for a number/);
   assert.equal(parseFang(Number.MAX_SAFE_INTEGER), BigInt(Number.MAX_SAFE_INTEGER) * D);
+  // A large number with decimals can be the same double as the amounts one drop either side, so
+  // its shortest text can name a different amount than the digits written. Refused, not rounded.
+  for (const bad of [96236737.172616504, 9999999.999999999, 12345678.123456789, 43526585.828397785]) {
+    assert.throws(() => parseFang(bad), /isn't exact as a number/, String(bad));
+  }
+  // Numbers with decimals that exactly one amount of drops reads as still parse, large ones too.
+  for (const [n, drops] of [[0.1, 100_000_000n], [0.001, 1_000_000n], [2.25, 2_250_000_000n], [123.456, 123_456_000_000n], [8388607.123456789, 8_388_607_123_456_789n], [8388608.5, 8_388_608_500_000_000n]] as const) {
+    assert.equal(parseFang(n), drops, String(n));
+  }
+  // Whatever a number with decimals parses to is the amount its digits say, or it is refused.
+  let rng = 0x2545f4914f6cdd1dn;
+  const next = () => (rng = (rng * 6364136223846793005n + 1442695040888963407n) & ((1n << 64n) - 1n));
+  for (let i = 0; i < 20_000; i++) {
+    const whole = next() % 10n ** BigInt(1 + (i % 9));
+    const frac = (next() % D).toString().padStart(9, "0");
+    const text = `${whole}.${frac}`;
+    let got: bigint | undefined;
+    try {
+      got = parseFang(Number(text));
+    } catch {
+      continue;
+    }
+    assert.equal(got, parseFang(text), `${text} as a number`);
+  }
   // Negative drops are never an amount.
   assert.throws(() => parseFang(-5n), /invalid FANG amount: -5 drops/);
   assert.throws(() => parseFang(-1n), /invalid FANG amount/);

@@ -1085,7 +1085,20 @@ export function parseFang(amount: string | number | bigint): bigint {
   const s = String(amount).trim();
   if (!/^\d+(\.\d{1,9})?$/.test(s)) throw new Error(`invalid FANG amount: ${s}`);
   const [whole, frac = ""] = s.split(".");
-  return BigInt(whole) * DROPS_PER_FANG + BigInt(frac.padEnd(9, "0"));
+  const drops = BigInt(whole) * DROPS_PER_FANG + BigInt(frac.padEnd(9, "0"));
+  // A number with decimals is read through its shortest text, and a large one can be the same
+  // double as the amounts one drop either side: then that text names one of them, not necessarily
+  // the amount that was written. Only a number that exactly one amount of drops reads as is taken.
+  if (typeof amount === "number" && !Number.isInteger(amount) && !readsAsOneAmount(amount, drops)) {
+    throw new Error(`invalid FANG amount: ${s} isn't exact as a number; pass a string or bigint drops`);
+  }
+  return drops;
+}
+
+/** Whether `drops` is the only amount of drops (to 9 decimals) that reads as the number `n`. */
+function readsAsOneAmount(n: number, drops: bigint): boolean {
+  const asNumber = (d: bigint) => Number(`${d / DROPS_PER_FANG}.${(d % DROPS_PER_FANG).toString().padStart(9, "0")}`);
+  return asNumber(drops) === n && (drops === 0n || asNumber(drops - 1n) !== n) && asNumber(drops + 1n) !== n;
 }
 
 export function formatFang(drops: bigint | string): string {
