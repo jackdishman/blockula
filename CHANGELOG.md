@@ -4,6 +4,7 @@ One line per pull request merged into `main`: a sentence a language model wrote 
 
 ## Unreleased
 
+- 2026-12-18: Adds --help and -h handling to examples/trick-or-treat-bot.mjs to print usage and exit 0, rejects unknown flags and stray arguments with exit 2 before key creation, adds test sdk-ts/test/trick-or-treat.ts, updates test:vectors in sdk-ts/package.json. ([#281](https://github.com/jackdishman/blockula/pull/281), [`2b53d25`](https://github.com/jackdishman/blockula/commit/2b53d25a3e36a583a564b90d9915e59e95f46e7d))
 - 2026-12-17: web: the project site opens the public chain's wallet at wallet.blockula.app. ([#293](https://github.com/jackdishman/blockula/pull/293), [`1fe1bab`](https://github.com/jackdishman/blockula/commit/1fe1bab63a8b2a8a3aa6852022c12fe8185ed87a))
 - 2026-12-17: Updates web share card, favicon, app icons and node explorer colors to dark redesign palette #0C0A09/#F1E1C3. ([#292](https://github.com/jackdishman/blockula/pull/292), [`4a10a8d`](https://github.com/jackdishman/blockula/commit/4a10a8df5e88cb17697db9c091f0bbf5b0c6d431))
 - 2026-12-17: Redesigns web and node explorer with dark precision tokens, adds site /chains page, moves wallet games to More menu, removes Demo and Connect components, updates navigation and copy. ([#289](https://github.com/jackdishman/blockula/pull/289), [`68202bc`](https://github.com/jackdishman/blockula/commit/68202bc64b3bec5cf626714e4b50fcb27984b7d5))
