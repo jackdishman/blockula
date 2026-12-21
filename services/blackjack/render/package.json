@@ -18,8 +18,8 @@
     "@resvg/resvg-js": "2.6.2"
   },
   "devDependencies": {
-    "@types/node": "^26.6.11",
-    "tsx": "*",
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.16",
     "typescript": "^7.0.2"
   },
   "engines": {

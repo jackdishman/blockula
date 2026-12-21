@@ -21,11 +21,11 @@
   "dependencies": {
     "@blockula/sdk": "1.0.18",
     "@noble/hashes": "2.5.0",
-    "@scure/base": "2.4.0"
+    "@scure/base": "2.5.1"
   },
   "devDependencies": {
-    "@types/node": "^26.6.11",
-    "tsx": "*",
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.16",
     "typescript": "^7.0.2"
   },
   "engines": {
