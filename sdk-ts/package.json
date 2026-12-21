@@ -29,7 +29,7 @@
   "dependencies": {
     "@noble/hashes": "2.5.0",
     "@noble/post-quantum": "0.8.0",
-    "@scure/base": "2.4.0"
+    "@scure/base": "2.5.1"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
