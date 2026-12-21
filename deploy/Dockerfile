@@ -3,7 +3,7 @@
 # (scripts/check-pins.sh). Bump both deliberately: `docker buildx imagetools inspect <image:tag>`.
 # The served wallet uses exactly the Node.js image used by the release wallet build
 # (WALLET_IMAGE in scripts/reproduce-release.sh; scripts/check-pins.sh checks parity).
-FROM node:22.21.1-bookworm@sha256:b84d52cd45bfe261096ccbf886955d431b8b9ed01b72eaef588e8886bda09e78 AS wallet
+FROM node:26.15.0-bookworm@sha256:b355f0cc26c413eda7a4e04be3d14a992b5aa37ee2a5d772f626f01f77c47255 AS wallet
 WORKDIR /src
 COPY package.json package-lock.json ./
 # npm ci resolves all three workspace manifests, but no MCP source is needed here.
