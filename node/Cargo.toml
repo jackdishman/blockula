@@ -11,7 +11,7 @@ blake3 = "=1.8.7"
 clap = { version = "4.6.7", features = ["derive"] }
 getrandom = "0.4"
 hex = "0.4.3"
-ml-dsa = "=0.1.2"
+ml-dsa = "=0.1.3"
 parking_lot = "0.12.5"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
@@ -49,11 +49,11 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # State layer (see src/state): structural-sharing maps, and the canonical record encoding (a
 # consensus format, so pinned exactly).
 imbl = { version = "=7.0.2", features = ["serde"] }
-borsh = { version = "=1.8.1", features = ["derive", "de_strict_order"] }
+borsh = { version = "=1.9.0", features = ["derive", "de_strict_order"] }
 # Persistence (src/store.rs): the embedded database holding records, tree nodes, the commit point
 # and indexes (its file format is ours to keep, so pinned exactly), and the per-block read view
 # the API serves from without the consensus lock (src/view.rs).
-redb = "=4.6.0"
+redb = "=5.0.1"
 arc-swap = "=1.9.5"
 # Genesis specs and operator files (src/genesis_builder.rs).
 toml = "1.1"
