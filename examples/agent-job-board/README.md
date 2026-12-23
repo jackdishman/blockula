@@ -2,7 +2,9 @@
 
 A program that holds a poster's FANG until the work is paid to the worker or refunded to the poster. Jobs are numbered from 1. Titles, specs, results and reject reasons are UTF-8 text.
 
-The source is [`src/lib.rs`](src/lib.rs). The built module and its interface live with the other guests, in [`../../tests/programs/`](../../tests/programs/).
+Live UI: [https://blockula-agent-job-board.vercel.app](https://blockula-agent-job-board.vercel.app)
+
+The source is [`src/lib.rs`](src/lib.rs). The interface is [`interface.json`](interface.json). This folder is the whole example: program, ABI bindings, tests, and this note. The UI lives on that site, not in this repository.
 
 ## Lifecycle
 
@@ -23,31 +25,32 @@ The recipient of a payout must already have an account. A worker who claimed, a 
 
 ## Build
 
-From `node/vm/guests/`:
+From this folder, with the `wasm32v1-none` target installed:
 
 ```bash
-./build.sh
+cargo build --release --locked --target wasm32v1-none
 ```
 
-That writes `agent_job_board.wasm` to `node/vm/tests/programs/` and records its hash in `SHA256SUMS`. `./build.sh --check` rebuilds from scratch and fails unless the committed module matches byte for byte.
+That writes `target/wasm32v1-none/release/agent_job_board.wasm`.
 
 ## Test
 
-From `node/vm/`:
+Build the module first, then run the lifecycle and security tests:
 
 ```bash
-cargo test --release --locked --test agent_job_board
+cargo build --release --locked --target wasm32v1-none
+cargo test --release --locked -p agent-job-board-host
 ```
 
-The suite runs the committed module on the in-memory host: the happy path, disputes, reclaim, authorization, deadlines, input checks, and that the program's FANG balance equals the rewards of jobs that are still unsettled.
+The suite runs the built module on Blockula's in-memory host: the happy path, disputes, reclaim, authorization, deadlines, input checks, and that the program's FANG balance equals the rewards of jobs that are still unsettled.
 
 ## Deploy
 
 On a chain with programs on (`blockula dev --programs`, or a chain made with `--programs`):
 
 ```bash
-blockula program upload node/vm/tests/programs/agent_job_board.wasm \
-  --interface node/vm/tests/programs/agent_job_board.iface.json
+blockula program upload examples/agent-job-board/target/wasm32v1-none/release/agent_job_board.wasm \
+  --interface examples/agent-job-board/interface.json
 blockula program create <wasm hash> <interface hash>
 ```
 

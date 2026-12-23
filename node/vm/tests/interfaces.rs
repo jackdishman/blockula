@@ -31,7 +31,7 @@ use blockula_vm::meter::SCHEDULE_V0;
 use blockula_vm::testing::{MemHost, addr};
 use blockula_vm::validate::validate;
 
-const GUESTS: &[&str] = &["counter", "token", "escrow", "router", "dice", "guestbook", "blackjack", "blackjack2", "agent_job_board"];
+const GUESTS: &[&str] = &["counter", "token", "escrow", "router", "dice", "guestbook", "blackjack", "blackjack2"];
 
 fn method(name: &str, kind: MethodKind, payable: bool, args: &[(&str, Type)], returns: Option<Type>) -> Method {
     let args = args.iter().map(|(name, ty)| Arg { name: name.to_string(), ty: ty.clone() }).collect();
@@ -201,33 +201,6 @@ fn guests() -> Vec<(&'static str, Interface)> {
     v2.methods.push(method("version", View, false, &[], Some(U8)));
     v2.methods.sort_by(|a, b| a.name.cmp(&b.name));
     guests.push(("blackjack2", v2));
-    // The agent job board (guests/agent-job-board): `post` is its only payable method, and its
-    // value is the job's reward. Format 1 has no struct type, so `get_job` and `get_worker_stats`
-    // return records as `bytes` (a `u32` length, then the layout the crate's doc gives): at most
-    // 2,833 and 16 bytes.
-    guests.push((
-        "agent_job_board",
-        Interface {
-            methods: vec![
-                method("approve", Call, false, &[("job_id", U64)], None),
-                method("claim", Call, false, &[("job_id", U64)], None),
-                method("get_job", View, false, &[("job_id", U64)], Some(Type::Bytes { max: 2833 })),
-                method("get_worker_stats", View, false, &[("account", Address)], Some(Type::Bytes { max: 16 })),
-                method("job_count", View, false, &[], Some(U64)),
-                method(
-                    "post",
-                    Call,
-                    true,
-                    &[("title", Type::Text { max: 120 }), ("spec", Type::Text { max: 1024 }), ("deadline_height", U64), ("arbiter", Address)],
-                    Some(U64),
-                ),
-                method("reclaim", Call, false, &[("job_id", U64)], None),
-                method("reject", Call, false, &[("job_id", U64), ("reason", Type::Text { max: 512 })], None),
-                method("resolve", Call, false, &[("job_id", U64), ("pay_worker", Type::Bool)], None),
-                method("submit", Call, false, &[("job_id", U64), ("result", Type::Text { max: 1024 })], None),
-            ],
-        },
-    ));
     guests
 }
 

@@ -1,12 +1,11 @@
-//! The agent job board (`guests/agent-job-board`, committed as `tests/programs/agent_job_board.wasm`)
-//! held to its crate's doc on the real host (`exec::execute` over `MemHost`), on every engine:
-//! the bounty lifecycle (post, claim, submit, approve, reject, reclaim, resolve), authorization,
-//! deadlines, input checks, and that the program's FANG balance equals the rewards of jobs that
-//! are still unsettled.
+//! The agent job board (`examples/agent-job-board`) held to its crate's doc on the real host
+//! (`exec::execute` over `MemHost`), on every engine: the bounty lifecycle (post, claim, submit,
+//! approve, reject, reclaim, resolve), authorization, deadlines, input checks, and that the
+//! program's FANG balance equals the rewards of jobs that are still unsettled.
 //!
-//! Two deployments: [`Board::new`] declares each method's kind and payability from the committed
-//! interface (`agent_job_board.iface`), as a chain does; [`Board::raw`] leaves every method a
-//! payable `Call` (`MemHost`'s default), so the guest's own guards are what refuse.
+//! Two deployments: [`Board::new`] declares each method's kind and payability from
+//! `interface.iface`, as a chain does; [`Board::raw`] leaves every method a payable `Call`
+//! (`MemHost`'s default), so the guest's own guards are what refuse.
 
 use std::path::Path;
 
@@ -56,11 +55,26 @@ const EMPTY_REASON: u32 = 37;
 const REASON_TOO_LONG: u32 = 38;
 const CANNOT_RECLAIM: u32 = 39;
 
-fn file(name: &str) -> Vec<u8> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/programs")
-        .join(name);
-    std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e} (run guests/build.sh)", path.display()))
+fn example_root() -> std::path::PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
+}
+
+fn wasm_bytes() -> Vec<u8> {
+    let root = example_root();
+    let built = root.join("target/wasm32v1-none/release/agent_job_board.wasm");
+    let committed = root.join("agent_job_board.wasm");
+    let path = if built.is_file() { built } else { committed };
+    std::fs::read(&path).unwrap_or_else(|e| {
+        panic!(
+            "{}: {e} (run `cargo build --release --locked --target wasm32v1-none` in examples/agent-job-board)",
+            path.display()
+        )
+    })
+}
+
+fn iface_bytes() -> Vec<u8> {
+    let path = example_root().join("interface.iface");
+    std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
 
 fn le(n: u64) -> Vec<u8> {
@@ -185,9 +199,9 @@ impl Board {
     fn create(declared: bool) -> Board {
         let mut host = MemHost::new();
         host.height = 100;
-        host.deploy(addr(BOARD), &file("agent_job_board.wasm"));
+        host.deploy(addr(BOARD), &wasm_bytes());
         if declared {
-            let interface = decode(&file("agent_job_board.iface")).unwrap();
+            let interface = decode(&iface_bytes()).unwrap();
             for m in &interface.methods {
                 host.set_method(addr(BOARD), &m.name, m.kind, m.payable);
             }

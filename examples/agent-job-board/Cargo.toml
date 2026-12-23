@@ -1,0 +1,30 @@
+# Agent job board: a self-contained example program (docs/PROGRAMS-V0.md).
+# Its own workspace, so its size-optimized wasm profile never reaches the node.
+[package]
+name = "agent-job-board"
+description = "A job board that holds a poster's FANG until the work is paid or refunded, by hand against host ABI v1."
+edition = "2024"
+version = "0.0.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+abi = { path = "abi" }
+
+[workspace]
+members = ["abi", "host"]
+resolver = "3"
+
+# Size-optimized. No wasm-opt: binaryen enables sign-ext by default and rewrites
+# `x << 56 >> 56` into `i64.extend8_s`, which the engine configuration refuses.
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+debug = false
+strip = true
+overflow-checks = true
+incremental = false

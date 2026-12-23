@@ -1,0 +1,14 @@
+[package]
+name = "agent-job-board-host"
+description = "Lifecycle and security tests for the agent job board program, on Blockula's in-memory host."
+edition = "2024"
+version = "0.0.0"
+publish = false
+
+[dependencies]
+# Read-only: the VM crate is not modified. `testing` is MemHost, never in a node build.
+blockula-vm = { path = "../../../node/vm", features = ["testing"] }
+
+[[test]]
+name = "lifecycle"
+path = "tests/lifecycle.rs"

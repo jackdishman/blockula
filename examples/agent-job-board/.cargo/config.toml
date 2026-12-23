@@ -1,0 +1,13 @@
+# Link flags for wasm32v1-none. The default target is left unset so `cargo test -p
+# agent-job-board-host` still builds for the host.
+[target.wasm32v1-none]
+rustflags = [
+  # A 64 KiB stack (rustc's default is 1 MiB), first in memory: an overflow runs below address 0
+  # and traps out of bounds instead of corrupting data. The later -z stack-size wins.
+  "-C", "link-arg=-zstack-size=65536",
+  # 32 pages (2 MiB), initial = maximum: upload validation requires initial = maximum ≤ 32 pages.
+  "-C", "link-arg=--initial-memory=2097152",
+  "-C", "link-arg=--max-memory=2097152",
+  # Minimal LEBs instead of 5-byte padded ones. Needs stripped output.
+  "-C", "link-arg=--compress-relocations",
+]

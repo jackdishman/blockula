@@ -126,4 +126,6 @@ On a chain of your own ([docs/CREATE.md](../docs/CREATE.md)), pass one of its no
 
 ## WASM programs
 
-The scripts above talk to a chain. Example WebAssembly programs live in [`node/vm/guests/`](../node/vm/guests/). [`agent-job-board`](../node/vm/guests/agent-job-board/README.md) holds a poster's FANG until a job is paid or refunded.
+| Example | What it shows |
+|---|---|
+| [`agent-job-board`](agent-job-board/) | A program that holds a poster's FANG until a job is paid or refunded. Source, tests, and deploy notes are in [`examples/agent-job-board/`](agent-job-board/). Live UI: [https://blockula-agent-job-board.vercel.app](https://blockula-agent-job-board.vercel.app) |

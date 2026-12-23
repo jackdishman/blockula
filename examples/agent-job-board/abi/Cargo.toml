@@ -1,0 +1,6 @@
+[package]
+name = "abi"
+description = "Host ABI v1 bindings for this example program, by hand: no SDK, no alloc."
+edition = "2024"
+version = "0.0.0"
+publish = false
