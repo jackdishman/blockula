@@ -7,6 +7,13 @@ name = "abi"
 version = "0.0.0"
 
 [[package]]
+name = "agent-job-board"
+version = "0.0.0"
+dependencies = [
+ "abi",
+]
+
+[[package]]
 name = "bj-core"
 version = "0.0.0"
 

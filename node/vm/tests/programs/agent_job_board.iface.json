@@ -1,0 +1,156 @@
+{
+  "format": 1,
+  "methods": [
+    {
+      "name": "approve",
+      "kind": "call",
+      "payable": false,
+      "args": [
+        {
+          "name": "job_id",
+          "type": "u64"
+        }
+      ],
+      "returns": null
+    },
+    {
+      "name": "claim",
+      "kind": "call",
+      "payable": false,
+      "args": [
+        {
+          "name": "job_id",
+          "type": "u64"
+        }
+      ],
+      "returns": null
+    },
+    {
+      "name": "get_job",
+      "kind": "view",
+      "payable": false,
+      "args": [
+        {
+          "name": "job_id",
+          "type": "u64"
+        }
+      ],
+      "returns": {
+        "bytes": 2833
+      }
+    },
+    {
+      "name": "get_worker_stats",
+      "kind": "view",
+      "payable": false,
+      "args": [
+        {
+          "name": "account",
+          "type": "address"
+        }
+      ],
+      "returns": {
+        "bytes": 16
+      }
+    },
+    {
+      "name": "job_count",
+      "kind": "view",
+      "payable": false,
+      "args": [],
+      "returns": "u64"
+    },
+    {
+      "name": "post",
+      "kind": "call",
+      "payable": true,
+      "args": [
+        {
+          "name": "title",
+          "type": {
+            "text": 120
+          }
+        },
+        {
+          "name": "spec",
+          "type": {
+            "text": 1024
+          }
+        },
+        {
+          "name": "deadline_height",
+          "type": "u64"
+        },
+        {
+          "name": "arbiter",
+          "type": "address"
+        }
+      ],
+      "returns": "u64"
+    },
+    {
+      "name": "reclaim",
+      "kind": "call",
+      "payable": false,
+      "args": [
+        {
+          "name": "job_id",
+          "type": "u64"
+        }
+      ],
+      "returns": null
+    },
+    {
+      "name": "reject",
+      "kind": "call",
+      "payable": false,
+      "args": [
+        {
+          "name": "job_id",
+          "type": "u64"
+        },
+        {
+          "name": "reason",
+          "type": {
+            "text": 512
+          }
+        }
+      ],
+      "returns": null
+    },
+    {
+      "name": "resolve",
+      "kind": "call",
+      "payable": false,
+      "args": [
+        {
+          "name": "job_id",
+          "type": "u64"
+        },
+        {
+          "name": "pay_worker",
+          "type": "bool"
+        }
+      ],
+      "returns": null
+    },
+    {
+      "name": "submit",
+      "kind": "call",
+      "payable": false,
+      "args": [
+        {
+          "name": "job_id",
+          "type": "u64"
+        },
+        {
+          "name": "result",
+          "type": {
+            "text": 1024
+          }
+        }
+      ],
+      "returns": null
+    }
+  ]
+}

@@ -13,6 +13,7 @@ use wasmparser::{ExternalKind, FuncType, MemoryType, Parser, Payload, TypeRef, V
 
 /// Each program and its methods, as its crate's doc comment documents them.
 const PROGRAMS: &[(&str, &[&str])] = &[
+    ("agent_job_board", &["approve", "claim", "get_job", "get_worker_stats", "job_count", "post", "reclaim", "reject", "resolve", "submit"]),
     (
         "blackjack",
         &[

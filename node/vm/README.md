@@ -32,7 +32,7 @@ into the node (the records, admission, fees, commit, receipts root) is the node'
 | `src/exec.rs` | `execute`: frames, one meter, the declared set, versions, method kinds, receipts |
 | `src/storage.rs` | Storage economics: an entry's capacity and the price curve (6.2, 6.3) |
 | `src/testing.rs` | `MemHost`, an in-memory chain (feature `testing`: tests, benches, fuzzing; never a node build) |
-| `guests/` | Hand-written test programs for `wasm32v1-none` (`counter`, `token`, `escrow`, `router`), their own workspace |
+| `guests/` | Hand-written test programs for `wasm32v1-none` (`counter`, `token`, `escrow`, `router`, `guestbook`, `agent-job-board`, …), their own workspace |
 | `tests/programs/*.wasm` | The built guests, committed so tests are hermetic (`guests/build.sh --check` rebuilds them byte for byte; CI does on Linux) |
 | `tests/programs/*.iface.json`, `*.iface` | The guests' interfaces, as a deployer writes them (JSON, §3.4) and as `UploadCode` carries them (format 1); `tests/interfaces.rs` writes and checks both |
 | `tests/` | `exec.rs` (the executor, WAT programs), `e2e.rs` (the guests end to end), `guests.rs` (the guests against 4.2 and ABI v1), `engines.rs` (engine facts), `interfaces.rs` (the guests' interfaces) |
