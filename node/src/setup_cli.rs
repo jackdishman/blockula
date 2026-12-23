@@ -712,7 +712,7 @@ fn needed(plan: &SetupPlan) -> Result<u64> {
         Some(b) => vcli::parse_fang(b)?,
         None => plan.min_bond,
     };
-    Ok(bond + DROPS_PER_FANG)
+    bond.checked_add(DROPS_PER_FANG).ok_or_else(|| anyhow!("the bond leaves no room for fees: amount too large"))
 }
 
 async fn transferable(rpc: &str, me: &str) -> u64 {
@@ -1234,5 +1234,34 @@ mod tests {
         drop(steps);
         assert_eq!(started.get(), 0, "its node answers already (the stand-in): never a second copy");
         std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn needed_refuses_a_bond_that_leaves_no_room_for_fees() {
+        let i = info(&["100.64.0.1:30300"], true);
+        let mut plan = plan_from(&SetupArgs { genesis_hash: Some("ab".repeat(32)), host: Some("100.70.0.9".into()), ..Default::default() }, &i, &MACHINE).unwrap();
+        // Ordinary bonds: the bond plus 1 FANG for fees.
+        plan.bond = Some("60".into());
+        assert_eq!(needed(&plan).unwrap(), 61 * DROPS_PER_FANG);
+        plan.bond = None;
+        assert_eq!(needed(&plan).unwrap(), plan.min_bond + DROPS_PER_FANG);
+        // A bond within 1 FANG of u64::MAX drops, as --bond or as the minimum the node reports:
+        // adding the fee allowance used to panic ("attempt to add with overflow").
+        for big in ["18446744073.709551615", "18446744072.709551616"] {
+            plan.bond = Some(big.into());
+            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| needed(&plan)));
+            let r = r.unwrap_or_else(|_| panic!("--bond {big} panicked"));
+            assert!(r.is_err(), "--bond {big} should be refused");
+        }
+        plan.bond = None;
+        for big in [u64::MAX, u64::MAX - DROPS_PER_FANG + 1] {
+            plan.min_bond = big;
+            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| needed(&plan)));
+            let r = r.unwrap_or_else(|_| panic!("min_bond {big} panicked"));
+            assert!(r.is_err(), "min_bond {big} should be refused");
+        }
+        // The largest bond that still leaves room for the fee allowance.
+        plan.min_bond = u64::MAX - DROPS_PER_FANG;
+        assert_eq!(needed(&plan).unwrap(), u64::MAX);
     }
 }
