@@ -1,6 +1,7 @@
 "use client";
 
 import "@/app/creators.css";
+import "@/app/money.css";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { RequireWallet } from "@/components/Gate";
@@ -79,6 +80,7 @@ function PayRequest({ name, address }: { name?: string; address: string }) {
   // At most a u64 of drops, like the chain: a longer amount made the link too long for a QR code (main-11-2).
   const amountErr = requestAmountError(amount);
   const memoErr = utf8Len(memo) > 256 ? "Memos are limited to 256 bytes." : null;
+  const requestBad = !!(amountErr || memoErr);
   // The link says which chain it's for (a check for the payer's wallet, never a switch: main-11-1):
   // the pinned one, complete once the node's status has filled in what configuration didn't.
   const chain = client.pin.chainId && (client.pin.genesisHash || status) ? client.pin : null;
@@ -90,21 +92,30 @@ function PayRequest({ name, address }: { name?: string; address: string }) {
     <section className="card stack">
       <span className="eyebrow">{print && name ? "Scan to pay, for print" : "Scan to pay"}</span>
       <div className="qr-frame">
-        <QrCode text={link} label={`QR code: payment link to ${to}`} />
+        <QrCode text={link} label={`QR code: payment link to ${to}${amount && !amountErr ? ` for ${amount.trim()} FANG` : ""}`} />
       </div>
       <label className="field">
         <span>Amount <span className="dim">(optional)</span></span>
         <div className="suffix-input">
-          <input value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="Payer chooses" inputMode="decimal" />
+          <input value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="Payer chooses" inputMode="decimal" autoComplete="off" aria-invalid={!!amountErr} />
           <span className="suffix"><Unit /></span>
         </div>
       </label>
-      {amountErr && <span className="warn">{amountErr}</span>}
+      <div className="name-status" aria-live="polite">
+        {amountErr && <span className="warn">{amountErr}</span>}
+      </div>
       <label className="field">
         <span>Memo <span className="dim">(optional, public)</span></span>
-        <input value={memo} onChange={(e) => setMemo(e.target.value)} placeholder="for the pumpkins" />
+        <input value={memo} onChange={(e) => setMemo(e.target.value)} placeholder="for the pumpkins" autoComplete="off" aria-invalid={!!memoErr} />
       </label>
-      {memoErr && <span className="warn">{memoErr}</span>}
+      <div className="name-status" aria-live="polite">
+        {memoErr && <span className="warn">{memoErr}</span>}
+      </div>
+      {requestBad && (
+        <p className="dim small money-cost" data-testid="request-held">
+          The code and link leave {amountErr && memoErr ? "the amount and memo" : amountErr ? "the amount" : "the memo"} out until {amountErr && memoErr ? "both are valid" : "it's valid"}.
+        </p>
+      )}
       {name && (
         <label className="cre-print">
           <input type="checkbox" checked={print} onChange={(e) => setPrint(e.target.checked)} data-testid="for-print" />
@@ -120,9 +131,9 @@ function PayRequest({ name, address }: { name?: string; address: string }) {
       )}
       <div className="mono address small" data-testid="paylink">{link}</div>
       <div className="row-gap">
-        <Copy text={link} label="Copy link" />
+        <Copy text={link} label="Copy link" disabled={requestBad} />
         {canShare && (
-          <button type="button" className="btn small ghost" onClick={() => navigator.share({ url: link }).catch(() => {})}>
+          <button type="button" className="btn small ghost" disabled={requestBad} onClick={() => navigator.share({ url: link }).catch(() => {})}>
             Share…
           </button>
         )}

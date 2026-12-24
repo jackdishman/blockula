@@ -415,8 +415,10 @@ export class MockNode {
   private account(id: string) {
     const address = this.resolve(id);
     const exists = this.accounts.has(address);
-    const a = this.acct(address);
-    const keys = [...this.keysOf(address)].map(([key_id, k]) => ({ key_id, label: k.label, role: k.role, added_at: k.added_at, spent_this_period: (this.spent.get(key_id) ?? 0n).toString(), window_start: Math.max(0, this.height - 10) }));
+    // A read must not open the account: the wallet looks a payee up before Review, and a real
+    // node still reports `exists: false` until the first payment lands.
+    const a = exists ? this.acct(address) : { balance: 0n, nonce: 0 };
+    const keys = exists ? [...this.keysOf(address)].map(([key_id, k]) => ({ key_id, label: k.label, role: k.role, added_at: k.added_at, spent_this_period: (this.spent.get(key_id) ?? 0n).toString(), window_start: Math.max(0, this.height - 10) })) : [];
     // Pending first, then the newest 25 sealed (node/src/api.rs `account`).
     const mine = [...this.txs.values()].filter((t) => t.from === address || t.to === address || t.names?.includes(address)).reverse();
     const recent = [...mine.filter((t) => t.height == null), ...mine.filter((t) => t.height != null).slice(0, 25)].map((t) => this.txView(t));
