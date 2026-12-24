@@ -36,6 +36,7 @@
 | | |
 |---|---|
 | [PROGRAMS-V0.md](PROGRAMS-V0.md) | WebAssembly programs: the specification (experimental) |
+| [programs/TUTORIAL.md](programs/TUTORIAL.md) | Write, test, build and call a program: toolchain, ABI, interface, host tests, the demo chain |
 | [PROGRAMS.md](PROGRAMS.md) | Programs: the design they come from |
 | [RANDOMNESS.md](RANDOMNESS.md) | Randomness for programs: the beacon's host functions (protocol v3, preview), the safe pattern and its limits |
 | [BLACKJACK.md](BLACKJACK.md) | Blackjack, a game played with FANG: the program, the dealer, the table page and the X bot in dry run, for whoever runs a table (experimental) |

@@ -171,7 +171,7 @@ blockula program call <program address> increment --storage-limit 1 --key ~/.blo
 blockula program show <program address>
 ```
 
-`blockula program view` asks a full node (a validator serves views only with `--program-views`). The specification is [PROGRAMS-V0.md](PROGRAMS-V0.md); the example programs' sources are in `node/vm/guests/`.
+`blockula program view` asks a full node (a validator serves views only with `--program-views`). The hands-on path, from the toolchain to host tests and a call on the demo chain, is [programs/TUTORIAL.md](programs/TUTORIAL.md). The specification is [PROGRAMS-V0.md](PROGRAMS-V0.md); the example programs' sources are in `node/vm/guests/`.
 
 **Governance** changes the chain's parameters by vote. A proposal bonds a deposit (1,000 by default) and voting lasts a week. In a chain's first year, ⅔ of its validators can pass most changes as a council, so on a small chain you and your validators decide:
 
