@@ -23,6 +23,8 @@
 
 /* What this payment will take, once the fee is known: amount, fee, and opening theirs if it's new. */
 .money-cost { margin: 0; }
+/* Each clause wraps as a unit, so a number never leaves its FANG on the next line. */
+.money-cost-part { white-space: nowrap; }
 
 /* A checkbox with its words. */
 .money-check { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }

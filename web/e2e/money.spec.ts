@@ -124,7 +124,19 @@ test("the form refuses a payment the fee or a first payment's minimum would make
   await expect(f.review).toBeDisabled();
 
   // A first payment the chain will take still reviews, with the opening burn in the total.
-  await f.amount.fill("1");
+  await f.amount.fill("2.5");
+  const cost = page.getByTestId("send-cost");
+  await expect(cost).toHaveText(/^Fee .+ FANG · opening their account .+ FANG · Total .+ FANG$/);
+  // Desktop card and a phone: each clause stays on one line, so a number never leaves its FANG behind.
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const part of await cost.locator(".money-cost-part").all()) {
+      // An inline clause can paint more than one rect on the same line; a wrap shows up as a second top.
+      const tops = await part.evaluate((el) => [...new Set([...el.getClientRects()].map((r) => Math.round(r.top)))]);
+      expect(tops).toHaveLength(1);
+    }
+  }
+  await page.setViewportSize({ width: 1280, height: 720 });
   await f.review.click();
   await expect(page.getByRole("heading", { name: "Review" })).toBeVisible();
   await expect(page.getByTestId("opening")).toHaveText(/^0\.1 FANG/);

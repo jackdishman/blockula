@@ -488,10 +488,15 @@ function Send() {
         </div>
         {priced && drops !== null && !amountErr && (
           <p className="dim small money-cost" data-testid="send-cost">
-            Fee {exact(priced.fee)}
-            {priced.opening > 0n ? ` · opening their account ${exact(priced.opening)}` : ""}
+            <span className="money-cost-part">Fee {exact(priced.fee)}</span>
+            {priced.opening > 0n ? (
+              <>
+                {" · "}
+                <span className="money-cost-part">opening their account {exact(priced.opening)}</span>
+              </>
+            ) : null}
             {" · "}
-            Total {exact(sendTotal(drops, priced.fee, priced.opening))}
+            <span className="money-cost-part">Total {exact(sendTotal(drops, priced.fee, priced.opening))}</span>
           </p>
         )}
         <label className="field">
