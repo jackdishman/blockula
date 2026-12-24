@@ -417,8 +417,8 @@ await s.close();
 // … and a configuration pinned to another chain id: refused before anything is signed.
 s = await server({ BLOCKULA_RPC: rpc, BLOCKULA_CHAIN_ID: "another-chain" });
 const tools = await s.tools();
-for (const name of ["stake", "unstake", "my_stake", "withdraw_stake", "list_proposals", "vote", "renew_name"]) assert.ok(tools.some((t) => t.name === name), `tool ${name}`);
-for (const name of ["list_hunts", "lookup", "list_proposals"]) assert.match(tools.find((t) => t.name === name)?.description ?? "", /untrusted_\*/, `${name} says its chain text is untrusted`);
+for (const name of ["chain_params", "stake", "unstake", "my_stake", "withdraw_stake", "list_proposals", "get_proposal", "vote", "renew_name"]) assert.ok(tools.some((t) => t.name === name), `tool ${name}`);
+for (const name of ["list_hunts", "lookup", "list_proposals", "get_proposal"]) assert.match(tools.find((t) => t.name === name)?.description ?? "", /untrusted_\*/, `${name} says its chain text is untrusted`);
 for (const name of ["list_hunts", "fund_hunt", "contribution_pool", "submit_contribution", "my_contributions"]) {
   assert.match(tools.find((t) => t.name === name)?.description ?? "", / FANG, Hunts and Soul have no value\.$/, `${name} carries the disclaimer`);
 }

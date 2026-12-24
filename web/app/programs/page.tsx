@@ -11,6 +11,7 @@ import { compactDrops, parseDrops } from "@/lib/explorer/ledger";
 import { NodeError, useNode } from "@/lib/explorer/node";
 import { createdProgramAddresses, featuredPrograms, featuredTable, listDeployed, type FeaturedProgram } from "@/lib/explorer/featured";
 import { deployedProgram, PROGRAMS, signature } from "@/lib/explorer/programs";
+import { filterAndSortPrograms, type ProgramFilter, type ProgramSort } from "@/lib/programs-filter";
 import { to } from "@/lib/explorer/routes";
 import type { ChainStatus, ContributionsView, DeployedProgramView, HuntsView, ProgramsList, ValidatorsDetail } from "@/lib/explorer/types";
 import { useProgramActivity } from "@/lib/explorer/useProgramActivity";
@@ -97,6 +98,9 @@ const DORMANT = "no programs exist on this chain";
 function Deployed({ chainId, genesisHash }: { chainId?: string; genesisHash?: string }) {
   const router = useRouter();
   const [q, setQ] = useState("");
+  const [filter, setFilter] = useState<ProgramFilter>("all");
+  const [sort, setSort] = useState<ProgramSort>("newest");
+  const [search, setSearch] = useState("");
   const [limit, setLimit] = useState(LIST_PAGE);
   const all = useNode<ProgramsList>(`/programs?limit=${limit}`, { every: 30_000 });
   const pins = featuredPrograms(chainId, genesisHash);
@@ -110,6 +114,8 @@ function Deployed({ chainId, genesisHash }: { chainId?: string; genesisHash?: st
   };
   const rows = Array.isArray(all.data?.programs) ? all.data.programs : [];
   const total = typeof all.data?.total === "number" ? all.data.total : rows.length;
+  const filteredRows = filterAndSortPrograms(rows, { filter, sort, query: search });
+  const filtering = filter !== "all" || search.trim() !== "";
   return (
     <section className="stack-lg" aria-labelledby="deployed-heading">
       <div className="page-head">
@@ -134,16 +140,41 @@ function Deployed({ chainId, genesisHash }: { chainId?: string; genesisHash?: st
           Open
         </button>
       </form>
+      {!scan && rows.length > 0 && (
+        <div className="row-gap" style={{ flexWrap: "wrap" }} aria-label="Filter deployed programs">
+          <label>
+            Show
+            <select value={filter} onChange={(e) => setFilter(e.target.value as ProgramFilter)} aria-label="Filter deployed programs">
+              <option value="all">All ({rows.length})</option>
+              <option value="accepts_transfers">Accepts FANG transfers</option>
+              <option value="has_balance">Non-zero balance</option>
+              <option value="has_storage">Has storage entries</option>
+            </select>
+          </label>
+          <label>
+            Sort by
+            <select value={sort} onChange={(e) => setSort(e.target.value as ProgramSort)} aria-label="Sort deployed programs">
+              <option value="newest">Newest first</option>
+              <option value="balance_desc">Highest balance</option>
+              <option value="storage_desc">Most storage items</option>
+            </select>
+          </label>
+          <label style={{ flex: "1 1 12rem" }}>
+            Filter listed
+            <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Creator, address, or code hash" spellCheck={false} autoComplete="off" aria-label="Search listed programs" />
+          </label>
+        </div>
+      )}
       {scan ? (
         <RecentCreates pins={pins} />
       ) : (
         <Listing
-          pins={pins}
-          addresses={rows.map((r) => r.address).filter((a): a is string => typeof a === "string")}
+          pins={filtering ? [] : pins}
+          addresses={filteredRows.map((r) => r.address).filter((a): a is string => typeof a === "string")}
           recentLimit={Infinity}
           loading={!all.data && !dormant}
           loadingText="Reading the programs…"
-          emptyText={dormant ? "This chain has programs off." : "No program has been created on this chain yet."}
+          emptyText={dormant ? "This chain has programs off." : filtering ? "No loaded programs match your filter." : "No program has been created on this chain yet."}
           more={
             rows.length < total ? (
               <p className="card-note">

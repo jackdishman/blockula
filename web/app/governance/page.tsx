@@ -13,6 +13,7 @@ import { friendly } from "@/lib/errors";
 import { aboutWhen, blocksToHuman, displayFang, shortAddr } from "@/lib/format";
 import { ACCOUNT_HISTORY, MAX_LOCKS, voteLockEnd, voteLocks, type HistoryTx, type LockView } from "@/lib/money";
 import { voteTerms } from "@/lib/money-copy";
+import { filterAndSortProposals, isProposalOpen, tallyProgress, type ProposalFilter, type ProposalSort } from "@/lib/governance";
 import type { AccountView, TxView } from "@/lib/types";
 import { useUnlocked } from "@/lib/wallet";
 import { Unit } from "@/components/Unit";
@@ -55,8 +56,7 @@ function votable(a: Account | null, staked: Loaded["staked"]): bigint | null {
   return held > vesting ? held - vesting : 0n;
 }
 
-/** Proposals still taking votes (through `voting_ends_at`). */
-const isOpen = (p: ProposalSummary, height: number) => p.status === "voting" && p.voting_ends_at >= height;
+const isOpen = isProposalOpen;
 /** Only https links from the chain become hrefs. */
 const safeUrl = (u: string) => (/^https:\/\/[^\s"'<>]+$/.test(u) ? u : null);
 const explorerProposal = (id: number) => `${RPC}/#/proposal/${id}`;
@@ -66,6 +66,9 @@ function Governance() {
   const [data, setData] = useState<Loaded | "inactive" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<TxView | null>(null);
+  const [filter, setFilter] = useState<ProposalFilter>("all");
+  const [sort, setSort] = useState<ProposalSort>("newest");
+  const [query, setQuery] = useState("");
 
   const load = useCallback(async () => {
     try {
@@ -117,8 +120,10 @@ function Governance() {
     );
 
   const height = status?.height ?? 0;
-  const open = data.proposals.filter((p) => isOpen(p, height));
-  const closed = data.proposals.filter((p) => !isOpen(p, height));
+  const visible = filterAndSortProposals(data.proposals, { status: filter, sort, query, height });
+  const open = visible.filter((p) => isOpen(p, height));
+  const closed = visible.filter((p) => !isOpen(p, height));
+  const filtering = filter !== "all" || query.trim() !== "" || sort !== "newest";
   // "Release expired locks" only once a vote lock has ended (USER-19): from this account's votes in
   // its recent history. When the wallet can't tell (the account not read yet, or older history than
   // the node lists), the chain answers.
@@ -161,15 +166,57 @@ function Governance() {
       )}
       <ErrorNote error={error} />
 
-      <section className="stack">
-        <h2>Open for votes ({open.length})</h2>
-        {open.length ? open.map((p) => <ProposalCard key={p.id} p={p} lockPeriod={data.lockPeriod} votable={votable(acct, data.staked)} run={run} canVote />) : <p className="dim">Nothing to vote on right now.</p>}
-      </section>
-      {closed.length > 0 && (
-        <section className="stack">
-          <h2>Earlier proposals</h2>
-          {closed.map((p) => <ProposalCard key={p.id} p={p} lockPeriod={data.lockPeriod} votable={null} run={run} />)}
+      {data.proposals.length > 0 && (
+        <section className="card stack" aria-label="Filter proposals">
+          <div className="row" style={{ gap: "0.5rem", flexWrap: "wrap" }}>
+            <label className="field" style={{ flex: "1 1 8rem" }}>
+              <span>Status</span>
+              <select className="field-select money-select" value={filter} onChange={(e) => setFilter(e.target.value as ProposalFilter)} aria-label="Filter proposals by status">
+                <option value="all">All ({data.proposals.length})</option>
+                <option value="open">Open for votes</option>
+                <option value="queued">Queued</option>
+                <option value="passed">Passed / executed</option>
+                <option value="rejected">Rejected / expired</option>
+              </select>
+            </label>
+            <label className="field" style={{ flex: "1 1 8rem" }}>
+              <span>Sort by</span>
+              <select className="field-select money-select" value={sort} onChange={(e) => setSort(e.target.value as ProposalSort)} aria-label="Sort proposals">
+                <option value="newest">Newest first</option>
+                <option value="ending_soon">Ending soonest</option>
+                <option value="highest_turnout">Highest turnout</option>
+              </select>
+            </label>
+          </div>
+          <label className="field">
+            <span>Search proposals</span>
+            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search by #id, title, action, or proposer" aria-label="Search proposals" />
+          </label>
         </section>
+      )}
+
+      {filtering ? (
+        <section className="stack">
+          <h2>Matching proposals ({visible.length})</h2>
+          {visible.length ? (
+            visible.map((p) => <ProposalCard key={p.id} p={p} lockPeriod={data.lockPeriod} votable={isOpen(p, height) ? votable(acct, data.staked) : null} run={run} canVote={isOpen(p, height)} />)
+          ) : (
+            <p className="dim">No proposals match your filter.</p>
+          )}
+        </section>
+      ) : (
+        <>
+          <section className="stack">
+            <h2>Open for votes ({open.length})</h2>
+            {open.length ? open.map((p) => <ProposalCard key={p.id} p={p} lockPeriod={data.lockPeriod} votable={votable(acct, data.staked)} run={run} canVote />) : <p className="dim">Nothing to vote on right now.</p>}
+          </section>
+          {closed.length > 0 && (
+            <section className="stack">
+              <h2>Earlier proposals</h2>
+              {closed.map((p) => <ProposalCard key={p.id} p={p} lockPeriod={data.lockPeriod} votable={null} run={run} />)}
+            </section>
+          )}
+        </>
       )}
       <section className="card stack">
         <h2>Vote locks</h2>
@@ -210,9 +257,8 @@ function CoGovernanceCard() {
 }
 
 function Tally({ p }: { p: ProposalSummary }) {
-  const [aye, nay] = [BigInt(p.aye), BigInt(p.nay)];
-  const total = aye + nay;
-  const share = total > 0n ? Number((aye * 1000n) / total) / 10 : 0;
+  const progress = tallyProgress(p);
+  const { aye, nay, total, ayePct: share, quorumPct, quorumRemaining } = progress;
   return (
     <div>
       {total > 0n && (
@@ -224,7 +270,7 @@ function Tally({ p }: { p: ProposalSummary }) {
       <div className="dim small money-wrap">
         {displayFang(aye)} aye · {displayFang(nay)} nay
         {` · ${displayFang(p.turnout)} voted`}
-        {p.quorum !== undefined && ` of ${displayFang(p.quorum)} quorum${p.quorum_reached ? " ✓" : ""}`}
+        {p.quorum !== undefined && ` of ${displayFang(p.quorum)} quorum (${quorumPct}%${p.quorum_reached ? " ✓" : quorumRemaining && quorumRemaining > 0n ? `, ${displayFang(quorumRemaining)} needed` : ""})`}
         {p.supermajority && (p.threshold_bps !== undefined ? ` · needs ${p.threshold_bps / 100}% aye` : " · needs a supermajority")}
         {(p.council.ayes > 0 || p.council.nays > 0) && ` · council: ${p.council.ayes} validator${p.council.ayes === 1 ? "" : "s"} approve${p.council.nays ? `, ${p.council.nays} reject` : ""}${p.council.of ? ` (of ${p.council.of})` : ""}`}
       </div>

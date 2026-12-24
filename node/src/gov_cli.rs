@@ -229,12 +229,18 @@ pub enum GovCmd {
         /// voting, queued, rejected, executed or failed
         #[arg(long)]
         status: Option<String>,
+        /// Print the node's raw JSON response instead of the summary table
+        #[arg(long)]
+        json: bool,
         #[command(flatten)]
         rpc: Rpc,
     },
     /// Show a proposal: what it does, its tally, its votes
     Show {
         id: u64,
+        /// Print the node's raw JSON response instead of the summary view
+        #[arg(long)]
+        json: bool,
         #[command(flatten)]
         rpc: Rpc,
     },
@@ -458,6 +464,20 @@ fn parse_soul(s: &str) -> Result<u64> {
         .ok_or_else(|| anyhow!("Soul amount too large"))
 }
 
+/// One entry's `amount` (in FANG) from a `blockula gov tree` entries file, in drops: a decimal
+/// string, or a whole JSON number of FANG. Either way an amount past u64 drops is refused, as
+/// `parse_fang` refuses it.
+fn tree_amount(e: &Value) -> Result<u64> {
+    let amount = &e["amount"];
+    if let Some(s) = amount.as_str() {
+        return parse_fang(s);
+    }
+    if let Some(n) = amount.as_u64() {
+        return n.checked_mul(DROPS_PER_FANG).ok_or_else(|| anyhow!("amount too large"));
+    }
+    bail!("every entry needs an amount in FANG: {e}")
+}
+
 /// A tree file (`blockula gov tree`).
 fn read_tree(path: &Path) -> Result<Value> {
     let v: Value = serde_json::from_slice(&std::fs::read(path).with_context(|| format!("reading {}", path.display()))?).with_context(|| format!("{} isn't JSON", path.display()))?;
@@ -515,9 +535,13 @@ fn print_proposal(p: &Value, detail: bool) {
 
 pub fn gov(cmd: GovCmd, dir: &Path) -> Result<()> {
     match cmd {
-        GovCmd::List { status, rpc } => {
+        GovCmd::List { status, json, rpc } => {
             let q = status.map(|s| format!("?status={s}")).unwrap_or_default();
             let v = rt()?.block_on(get(&rpc.rpc, &format!("/proposals{q}")))?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&v)?);
+                return Ok(());
+            }
             let p = &v["params"];
             println!("{} proposals · deposit {} · voting {} blocks, timelock {} · quorum {}‱ of the unlocked supply (at least {})", v["count"], text(&p["proposal_deposit_display"]), p["voting_blocks"], p["timelock_blocks"], p["quorum_bps"], text(&p["quorum_floor_display"]));
             if v["council_active"] == true {
@@ -528,8 +552,12 @@ pub fn gov(cmd: GovCmd, dir: &Path) -> Result<()> {
             }
             Ok(())
         }
-        GovCmd::Show { id, rpc } => {
+        GovCmd::Show { id, json, rpc } => {
             let p = rt()?.block_on(get(&rpc.rpc, &format!("/proposal/{id}")))?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&p)?);
+                return Ok(());
+            }
             print_proposal(&p, true);
             if let Some(t) = p["tally"].as_object() {
                 println!("   quorum {} of {} unlocked: {} · council {}/{} aye, {} nay", text(&t["quorum"]["display"]), text(&t["unlocked_supply"]["display"]), if t["quorum_reached"] == true { "reached" } else { "not reached" }, t["council_ayes"], t["council_size"], t["council_nays"]);
@@ -573,7 +601,7 @@ pub fn gov(cmd: GovCmd, dir: &Path) -> Result<()> {
                 .iter()
                 .map(|e| {
                     let a = e["address"].as_str().filter(|a| crypto::is_address(a)).ok_or_else(|| anyhow!("every entry needs a lowercase boo1… address: {e}"))?;
-                    let amount = e["amount"].as_str().map(parse_fang).or_else(|| e["amount"].as_u64().map(|n| Ok(n * DROPS_PER_FANG))).ok_or_else(|| anyhow!("every entry needs an amount in FANG: {e}"))??;
+                    let amount = tree_amount(e)?;
                     Ok((a.to_string(), amount))
                 })
                 .collect::<Result<_>>()?;
@@ -723,6 +751,9 @@ pub enum MultisigCmd {
     /// Show an account's threshold, owner keys and open proposals
     Show {
         account: String,
+        /// Print the node's raw JSON response instead of the summary view
+        #[arg(long)]
+        json: bool,
         #[command(flatten)]
         rpc: Rpc,
     },
@@ -776,9 +807,13 @@ pub fn multisig(cmd: MultisigCmd, dir: &Path) -> Result<()> {
             println!("  {}/#/tx/{}", remote.rpc.trim_end_matches('/'), tx["id"].as_str().unwrap_or_default());
             Ok(())
         }
-        MultisigCmd::Show { account, rpc } => {
+        MultisigCmd::Show { account, json, rpc } => {
             let rt = rt()?;
             let m = rt.block_on(get(&rpc.rpc, &format!("/multisig/{account}")))?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&m)?);
+                return Ok(());
+            }
             // The proposals pending votes name, read so each vote can be checked against what it binds.
             let mut proposals = std::collections::BTreeMap::new();
             for p in m["pending"].as_array().into_iter().flatten() {
@@ -936,6 +971,19 @@ mod tests {
         assert!(matches!(ms.cmd, MultisigCmd::Approve { id: 7, digest: Some(d), yes: false, .. } if d == "cd"));
     }
 
+    #[test]
+    fn gov_and_multisig_read_commands_parse_optional_json_flag() {
+        let gov = |args: &[&str]| Gov::try_parse_from(std::iter::once(&"gov").chain(args)).map(|g| g.cmd);
+        let ms = |args: &[&str]| Ms::try_parse_from(std::iter::once(&"multisig").chain(args)).map(|m| m.cmd);
+
+        assert!(matches!(gov(&["list"]).unwrap(), GovCmd::List { status: None, json: false, .. }));
+        assert!(matches!(gov(&["list", "--status", "voting", "--json"]).unwrap(), GovCmd::List { status: Some(s), json: true, .. } if s == "voting"));
+        assert!(matches!(gov(&["show", "4"]).unwrap(), GovCmd::Show { id: 4, json: false, .. }));
+        assert!(matches!(gov(&["show", "4", "--json"]).unwrap(), GovCmd::Show { id: 4, json: true, .. }));
+        assert!(matches!(ms(&["show", "team.boo"]).unwrap(), MultisigCmd::Show { account, json: false, .. } if account == "team.boo"));
+        assert!(matches!(ms(&["show", "team.boo", "--json"]).unwrap(), MultisigCmd::Show { account, json: true, .. } if account == "team.boo"));
+    }
+
     /// Audit gap-7-6: what the CLI shows a voter or co-signer is its own description of the content
     /// the vote or approval binds, with the digest, never the node's summary.
     #[test]
@@ -1090,6 +1138,32 @@ mod tests {
         assert!(lied.iter().any(|l| l.contains("NOT what the node shows")) && !lied.join("\n").contains("multisig approve"), "{lied:?}");
         let told = multisig_lines(&m, &mallory, "http://n", &[(12, honest)].into_iter().collect());
         assert!(told.iter().any(|l| l.contains("Pay 10,000,000 FANG from the treasury")) && told.join("\n").contains("multisig approve 5"), "{told:?}");
+    }
+
+    #[test]
+    fn tree_amounts_past_u64_drops_are_refused_whether_a_number_or_a_string() {
+        let entry = |amount: Value| json!({ "address": "boo1x", "amount": amount });
+        // A JSON number used to panic here ("attempt to multiply with overflow").
+        for big in [18_446_744_074u64, 18_446_744_075, 1 << 40, u64::MAX] {
+            let r = std::panic::catch_unwind(|| tree_amount(&entry(json!(big))));
+            let r = r.unwrap_or_else(|_| panic!("{big} panicked"));
+            let err = r.expect_err(&format!("{big} should be refused")).to_string();
+            assert!(err.contains("too large"), "{big}: {err}");
+            assert!(tree_amount(&entry(json!(big.to_string()))).is_err(), "{big} as a string");
+        }
+        // The largest whole amount that fits, and ordinary amounts, as a number or a string.
+        assert_eq!(tree_amount(&entry(json!(18_446_744_073u64))).unwrap(), 18_446_744_073 * DROPS_PER_FANG);
+        assert_eq!(tree_amount(&entry(json!(5))).unwrap(), 5 * DROPS_PER_FANG);
+        assert_eq!(tree_amount(&entry(json!("5"))).unwrap(), 5 * DROPS_PER_FANG);
+        assert_eq!(tree_amount(&entry(json!("1.5"))).unwrap(), DROPS_PER_FANG + DROPS_PER_FANG / 2);
+        assert_eq!(tree_amount(&entry(json!(0))).unwrap(), 0);
+        // Anything that isn't an amount is still refused, with the entry in the message.
+        for bad in [json!(1.5), json!(-1), json!(true), json!(null), json!([1])] {
+            let err = tree_amount(&entry(bad.clone())).unwrap_err().to_string();
+            assert!(err.contains("every entry needs an amount in FANG"), "{bad}: {err}");
+        }
+        assert!(tree_amount(&json!({ "address": "boo1x" })).is_err());
+        assert!(tree_amount(&entry(json!("1e3"))).is_err());
     }
 
     #[test]

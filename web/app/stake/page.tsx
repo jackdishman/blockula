@@ -1,7 +1,7 @@
 "use client";
 
 import "@/app/money.css";
-import { ApiError, paramsOf, parseFang, sharesFor, stakeSummary, type StakeDelegation, type StakeSummary, type StakeUnbonding } from "@blockula/sdk";
+import { ApiError, paramsOf, parseFang, sharesFor, stakeSummary, type StakeDelegation, type StakeSummary } from "@blockula/sdk";
 import Link from "next/link";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { RequireWallet } from "@/components/Gate";
@@ -14,6 +14,7 @@ import type { TxDetail } from "@/lib/explorer/types";
 import { aboutWhen, blocksToHuman, displayFang, shortAddr } from "@/lib/format";
 import { FOUNDER_RUN, moveRisk, stakeRisk, unstakeRisk } from "@/lib/money-copy";
 import { useSpendCheck } from "@/lib/spend";
+import { dedupeValidators, filterAndSortValidators, summarizeUnbonding, type ValidatorFilter, type ValidatorSort } from "@/lib/staking";
 import type { TxView, ValidatorsView, ValidatorView } from "@/lib/types";
 import { useUnlocked } from "@/lib/wallet";
 import { Unit } from "@/components/Unit";
@@ -62,7 +63,7 @@ function Stake() {
       const [raw, vals, params] = await Promise.all([client.staking(wallet.account), client.validators() as Promise<ValidatorsView>, client.params().catch(() => null)]);
       const unbonding = Number(paramsOf(params).unbonding_blocks) || undefined;
       // Jailed ones too, so a pool you're in still shows its commission and why it's out.
-      setData({ raw, validators: [...vals.active, ...vals.candidates, ...(vals.jailed ?? [])], unbonding });
+      setData({ raw, validators: dedupeValidators(vals), unbonding });
     } catch (e) {
       // Nodes without staking (before protocol v1) don't serve /api/staking.
       if (e instanceof ApiError && e.status === 404) setData("inactive");
@@ -102,9 +103,8 @@ function Stake() {
 
   const { validators, unbonding } = data;
   const stake: StakeSummary = stakeSummary(data.raw);
-  // Ready from the next block on (`release_at`): follows the head between reloads.
-  const ready = (u: StakeUnbonding) => u.ready || (!!status && u.completes_at <= status.height + 1);
-  const withdrawable = stake.unbonding.filter(ready).reduce((t, u) => t + BigInt(u.amount), 0n);
+  const unbondingInfo = summarizeUnbonding(stake.unbonding, status ? status.height : null);
+  const withdrawable = unbondingInfo.readyTotal;
   const blockMs = status?.block_time_ms ?? 1000;
   const unbondingFor = unbonding ? blocksToHuman(unbonding, blockMs) : "the unbonding period";
   const terms: Terms = {
@@ -155,13 +155,33 @@ function Stake() {
       {stake.unbonding.length > 0 && (
         <section className="card stack">
           <h2>Unbonding</h2>
-          {stake.unbonding.map((u) => (
-            <div className="pool-row" key={u.id}>
-              <span>{displayFang(u.amount)}<span className="dim"> from {shortAddr(u.validator)}</span></span>
-              <span className="dim small">{ready(u) ? "ready to withdraw" : `ready at block #${u.completes_at}${status ? ` (in about ${blocksToHuman(Math.max(0, u.completes_at - status.height), status.block_time_ms)})` : ""}`}</span>
+          {withdrawable > 0n ? (
+            <div className="banner">
+              {displayFang(withdrawable, { exact: true })} ready to withdraw now
+              {unbondingInfo.pendingTotal > 0n ? ` · ${displayFang(unbondingInfo.pendingTotal)} still unbonding` : ""}
             </div>
-          ))}
-          <button className="btn" disabled={withdrawable === 0n} onClick={() => run(() => wallet.withdrawUnbonded())}>
+          ) : (
+            unbondingInfo.nextReadyAt !== null && (
+              <p className="dim small">
+                Next release at block #{unbondingInfo.nextReadyAt.toLocaleString("en-US")}
+                {unbondingInfo.nextBlocksLeft !== null ? ` (in about ${blocksToHuman(unbondingInfo.nextBlocksLeft, blockMs)})` : ""}.
+              </p>
+            )
+          )}
+          {unbondingInfo.ordered.map((u) => {
+            const matched = validators.find((x) => x.validator.address === u.validator);
+            return (
+              <div className="pool-row" key={u.id}>
+                <span>{displayFang(u.amount)}<span className="dim"> from {matched ? nameOf(matched) : shortAddr(u.validator)}</span></span>
+                <span className={u.isReady ? "small" : "dim small"}>
+                  {u.isReady
+                    ? "ready to withdraw"
+                    : `ready at block #${u.completes_at}${status ? ` (in about ${blocksToHuman(Math.max(0, u.completes_at - status.height), status.block_time_ms)})` : ""}`}
+                </span>
+              </div>
+            );
+          })}
+          <button className={withdrawable > 0n ? "btn primary" : "btn"} disabled={withdrawable === 0n} onClick={() => run(() => wallet.withdrawUnbonded())}>
             {withdrawable > 0n ? `Withdraw ${displayFang(withdrawable, { exact: true })}` : "Withdraw what's finished unbonding"}
           </button>
         </section>
@@ -361,9 +381,12 @@ function Delegate({ validators, terms, run }: { validators: ValidatorView[]; ter
   const check = useSpendCheck();
   const [to, setTo] = useState("");
   const [amount, setAmount] = useState("");
+  const [filter, setFilter] = useState<ValidatorFilter>("eligible");
+  const [sort, setSort] = useState<ValidatorSort>("stake_desc");
+  const [query, setQuery] = useState("");
   const [reviewing, setReviewing] = useState(false);
   const [busy, setBusy] = useState(false);
-  const eligible = validators.filter((v) => v.eligible);
+  const eligible = filterAndSortValidators(validators, { filter, sort, query });
   // Staking takes liquid FANG, locked or not (a vote's or vesting's lock can be staked: node/src/econ.rs
   // `check_locks`), less what pending transactions will take.
   const free = account ? movable({ label: account.account, balance: account.balance, recent: account.recent_txs as unknown as TxDetail[] }).spendable : null;
@@ -409,6 +432,30 @@ function Delegate({ validators, terms, run }: { validators: ValidatorView[]; ter
   return (
     <section className="card stack">
       <h2>Delegate</h2>
+      <div className="row" style={{ gap: "0.5rem", flexWrap: "wrap" }}>
+        <label className="field" style={{ flex: "1 1 8rem" }}>
+          <span>Show</span>
+          <select className="field-select money-select" value={filter} onChange={(e) => setFilter(e.target.value as ValidatorFilter)} aria-label="Show">
+            <option value="eligible">All eligible</option>
+            <option value="active">Active set only</option>
+            <option value="candidates">Candidates only</option>
+          </select>
+        </label>
+        <label className="field" style={{ flex: "1 1 8rem" }}>
+          <span>Sort by</span>
+          <select className="field-select money-select" value={sort} onChange={(e) => setSort(e.target.value as ValidatorSort)} aria-label="Sort by">
+            <option value="stake_desc">Highest stake</option>
+            <option value="commission_asc">Lowest commission</option>
+            <option value="name_asc">Name (A–Z)</option>
+          </select>
+        </label>
+      </div>
+      {validators.filter((x) => x.eligible).length > 3 && (
+        <label className="field">
+          <span>Search</span>
+          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Filter by .boo name or address" aria-label="Search" />
+        </label>
+      )}
       <label className="field">
         <span>Validator</span>
         <select className="field-select money-select" value={to} onChange={(e) => setTo(e.target.value)} aria-label="Validator">

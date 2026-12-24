@@ -61,6 +61,52 @@ pub fn summary(status: &Value, metrics: &str) -> Value {
     })
 }
 
+
+/// Health problems found in a [`summary`] object (empty means healthy). Used by
+/// `blockula status --check` (and `--max-head-age-ms`) so operators and container healthchecks
+/// can gate readiness without `curl` or `jq`.
+pub fn check_health(status: &Value, max_head_age_ms: Option<u64>) -> Vec<String> {
+    let mut problems = Vec::new();
+    if status["halted"].as_bool() == Some(true) {
+        problems.push("node is halted".into());
+    }
+    if status["syncing"].as_bool() == Some(true) {
+        problems.push("node is still syncing".into());
+    }
+    if status["jailed"].as_bool() == Some(true) {
+        problems.push("validator is jailed".into());
+    }
+    if status["role"].as_str() == Some("validator") && status["signing"].as_bool() == Some(false) {
+        if status["abstaining"].as_bool() == Some(true) {
+            problems.push("validator is abstaining (slashing protection warm-up)".into());
+        } else if status["voting"].as_bool() == Some(false) {
+            problems.push("validator is not voting in the active set".into());
+        } else {
+            problems.push("validator is not signing".into());
+        }
+    }
+    if let Some(limit) = max_head_age_ms {
+        match status["head_age_ms"].as_u64() {
+            Some(age) if age > limit => {
+                problems.push(format!("head is stale ({age}ms > {limit}ms)"));
+            }
+            None => problems.push("head_age_ms is missing".into()),
+            Some(_) => {}
+        }
+    }
+    problems
+}
+
+/// Fail with all health problems joined if [`check_health`] finds any.
+pub fn ensure_healthy(status: &Value, max_head_age_ms: Option<u64>) -> Result<()> {
+    let problems = check_health(status, max_head_age_ms);
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        anyhow::bail!("node health check failed: {}", problems.join("; "))
+    }
+}
+
 /// One sample of a Prometheus text exposition.
 #[derive(Debug, PartialEq)]
 struct Sample {
@@ -194,5 +240,73 @@ mod tests {
         // Nothing answering: an error, never a status.
         assert!(read("http://127.0.0.1:9").await.is_err());
         std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn health_check_distinguishes_healthy_and_unhealthy_nodes() {
+        let healthy_full = json!({
+            "role": "full_node",
+            "syncing": false,
+            "halted": false,
+            "head_age_ms": 1_200,
+            "jailed": null,
+            "signing": null,
+        });
+        assert!(check_health(&healthy_full, None).is_empty());
+        assert!(ensure_healthy(&healthy_full, Some(1_200)).is_ok());
+        assert!(ensure_healthy(&healthy_full, Some(1_199)).unwrap_err().to_string().contains("head is stale (1200ms > 1199ms)"));
+
+        let healthy_val = json!({
+            "role": "validator",
+            "syncing": false,
+            "halted": false,
+            "jailed": false,
+            "voting": true,
+            "abstaining": false,
+            "signing": true,
+            "head_age_ms": 500,
+        });
+        assert!(ensure_healthy(&healthy_val, Some(5_000)).is_ok());
+
+        let abstaining = json!({
+            "role": "validator",
+            "syncing": false,
+            "halted": false,
+            "jailed": false,
+            "voting": true,
+            "abstaining": true,
+            "signing": false,
+        });
+        assert_eq!(check_health(&abstaining, None), vec!["validator is abstaining (slashing protection warm-up)"]);
+
+        let not_voting = json!({
+            "role": "validator",
+            "syncing": false,
+            "halted": false,
+            "jailed": false,
+            "voting": false,
+            "abstaining": false,
+            "signing": false,
+        });
+        assert_eq!(check_health(&not_voting, None), vec!["validator is not voting in the active set"]);
+
+        let broken = json!({
+            "role": "validator",
+            "syncing": true,
+            "halted": true,
+            "jailed": true,
+            "voting": true,
+            "abstaining": false,
+            "signing": false,
+            "head_age_ms": null,
+        });
+        let problems = check_health(&broken, Some(10_000));
+        assert_eq!(problems, vec![
+            "node is halted",
+            "node is still syncing",
+            "validator is jailed",
+            "validator is not signing",
+            "head_age_ms is missing",
+        ]);
     }
 }

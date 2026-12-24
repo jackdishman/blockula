@@ -320,6 +320,15 @@ enum Cmd {
         /// The node's HTTP URL
         #[arg(long, default_value = "http://localhost:7070")]
         rpc: String,
+        /// Pretty-print the JSON output for interactive inspection
+        #[arg(long)]
+        pretty: bool,
+        /// Exit non-zero if the node is halted, syncing, jailed, stale, or (for a validator) not signing
+        #[arg(long)]
+        check: bool,
+        /// Fail the health check when head_age_ms exceeds this many milliseconds (implies --check)
+        #[arg(long, value_name = "MS")]
+        max_head_age_ms: Option<u64>,
     },
     /// A simple command-line wallet (key in ~/.blockula/wallet.json, mode 600)
     Wallet {
@@ -599,8 +608,16 @@ fn main() -> Result<()> {
             eprintln!("`{}` #{} as {} node{} report it: check it against other sources before you trust it", g.chain_id, cp.height, peers.len(), if peers.len() == 1 { "" } else { "s" });
             Ok(())
         }
-        Cmd::Status { rpc } => {
-            println!("{}", validator_cli::rt()?.block_on(status_cli::read(&rpc))?);
+        Cmd::Status { rpc, pretty, check, max_head_age_ms } => {
+            let value = validator_cli::rt()?.block_on(status_cli::read(&rpc))?;
+            if pretty {
+                println!("{}", serde_json::to_string_pretty(&value)?);
+            } else {
+                println!("{value}");
+            }
+            if check || max_head_age_ms.is_some() {
+                status_cli::ensure_healthy(&value, max_head_age_ms)?;
+            }
             Ok(())
         }
         Cmd::Validator { cmd } => validator_cli::run(cmd),

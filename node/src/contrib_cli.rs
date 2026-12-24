@@ -131,6 +131,9 @@ pub enum HuntCmd {
         /// open, awarded, cancelled or expired
         #[arg(long, default_value = "open")]
         status: String,
+        /// Print the node's raw JSON response
+        #[arg(long)]
+        json: bool,
         #[command(flatten)]
         rpc: Rpc,
     },
@@ -206,8 +209,12 @@ fn print_hunt(h: &Value) {
 
 pub fn hunt(cmd: HuntCmd, dir: &Path) -> Result<()> {
     match cmd {
-        HuntCmd::List { status, rpc } => {
+        HuntCmd::List { status, json, rpc } => {
             let v = rt()?.block_on(get(&rpc.rpc, &format!("/hunts?status={status}")))?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&v)?);
+                return Ok(());
+            }
             println!("{} hunts · open bounties {}", v["count"], v["open_bounties_display"].as_str().unwrap_or_default());
             for h in v["hunts"].as_array().cloned().unwrap_or_default() {
                 print_hunt(&h);
@@ -305,6 +312,9 @@ fn award(dir: &Path, id: u64, pr: u64, to: Option<String>, familiar: Option<Stri
 pub enum ContribCmd {
     /// The pool, its repos and rules, and the open Séance
     Status {
+        /// Print the node's raw JSON response
+        #[arg(long)]
+        json: bool,
         #[command(flatten)]
         rpc: Rpc,
     },
@@ -527,8 +537,12 @@ fn sealed_path(dir: &Path, chain_id: &str, seance: u64, account: &str) -> PathBu
 
 pub fn contrib(cmd: ContribCmd, dir: &Path) -> Result<()> {
     match cmd {
-        ContribCmd::Status { rpc } => {
+        ContribCmd::Status { json, rpc } => {
             let v = rt()?.block_on(get(&rpc.rpc, "/contributions"))?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&v)?);
+                return Ok(());
+            }
             println!("🪦 contribution pool: {} (next Séance pays out up to {})", v["pool"]["balance_display"].as_str().unwrap_or_default(), v["pool"]["next_budget_display"].as_str().unwrap_or_default());
             let repos: Vec<String> = v["repos"].as_array().cloned().unwrap_or_default().iter().map(|r| format!("{} (weight {})", r["repo"].as_str().unwrap_or_default(), r["weight"])).collect();
             println!("   repos: {}", if repos.is_empty() { "none yet".into() } else { repos.join(", ") });
@@ -901,6 +915,9 @@ pub enum StakeCmd {
         /// Name or address (default: the wallet's account)
         #[arg(long)]
         account: Option<String>,
+        /// Print the node's raw JSON response
+        #[arg(long)]
+        json: bool,
         #[command(flatten)]
         signer: Signer,
     },
@@ -992,13 +1009,17 @@ async fn shares_of(rpc: &str, account: &str, validator: &str, s: &Shares) -> Res
 
 pub fn stake(cmd: StakeCmd, dir: &Path) -> Result<()> {
     match cmd {
-        StakeCmd::Show { account, signer } => {
+        StakeCmd::Show { account, json, signer } => {
             let rt = rt()?;
             let who = match account.or(signer.from.clone()) {
                 Some(a) => rt.block_on(resolve(&signer.rpc, &a))?,
                 None => rt.block_on(own_address(&signer.rpc, &signer.keys(dir).map_err(|_| anyhow!("no wallet here; pass --account"))?))?,
             };
             let v = rt.block_on(get(&signer.rpc, &format!("/staking/{who}"))).with_context(|| format!("{} doesn't serve /api/staking (is staking active on this chain?)", signer.rpc))?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&v)?);
+                return Ok(());
+            }
             println!("{}", v["summary"].as_str().unwrap_or_default());
             for d in v["delegations"].as_array().into_iter().flatten() {
                 println!("   {}  {} shares  worth {}{}", name_of(&d["validator"]), d["shares"].as_str().unwrap_or_default(), d["value_display"].as_str().unwrap_or_default(), if d["self_bond"] == true { "  (self-bond)" } else { "" });
@@ -1168,5 +1189,39 @@ mod tests {
         // The largest amount that fits still parses.
         assert_eq!(parse_soul("18446744073709551.615").unwrap(), u64::MAX);
         assert_eq!(parse_soul("18446744073709551").unwrap(), 18_446_744_073_709_551_000);
+    }
+
+    #[test]
+    fn read_only_commands_parse_optional_json_flag() {
+        use clap::Parser;
+        #[derive(Parser)]
+        struct HuntWrap {
+            #[command(subcommand)]
+            cmd: HuntCmd,
+        }
+        #[derive(Parser)]
+        struct ContribWrap {
+            #[command(subcommand)]
+            cmd: ContribCmd,
+        }
+        #[derive(Parser)]
+        struct StakeWrap {
+            #[command(subcommand)]
+            cmd: StakeCmd,
+        }
+        let HuntCmd::List { json, .. } = HuntWrap::try_parse_from(["hunt", "list"]).unwrap().cmd else { panic!("expected List") };
+        assert!(!json);
+        let HuntCmd::List { json, .. } = HuntWrap::try_parse_from(["hunt", "list", "--json"]).unwrap().cmd else { panic!("expected List") };
+        assert!(json);
+
+        let ContribCmd::Status { json, .. } = ContribWrap::try_parse_from(["contrib", "status"]).unwrap().cmd else { panic!("expected Status") };
+        assert!(!json);
+        let ContribCmd::Status { json, .. } = ContribWrap::try_parse_from(["contrib", "status", "--json"]).unwrap().cmd else { panic!("expected Status") };
+        assert!(json);
+
+        let StakeCmd::Show { json, .. } = StakeWrap::try_parse_from(["stake", "show"]).unwrap().cmd else { panic!("expected Show") };
+        assert!(!json);
+        let StakeCmd::Show { json, .. } = StakeWrap::try_parse_from(["stake", "show", "--json"]).unwrap().cmd else { panic!("expected Show") };
+        assert!(json);
     }
 }

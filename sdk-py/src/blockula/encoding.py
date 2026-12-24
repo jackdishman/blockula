@@ -6,6 +6,8 @@ MAX_U64 = (1 << 64) - 1
 MAX_JSON_INT = (1 << 53) - 1
 PUBLIC_KEY_LEN = 1952
 SIGNATURE_LEN = 3309
+DROPS_PER_FANG = 1_000_000_000
+MAX_RENEW_YEARS = 10
 
 
 def uint(value, maximum=MAX_U64):
@@ -26,7 +28,7 @@ def text(value):
 
 
 def signing_bytes(tx):
-    """Encode only the two actions this minimal SDK implements; refuse every other tag."""
+    """Encode only the actions this minimal SDK implements; refuse every other tag."""
     genesis = tx["genesis_hash"]
     if not isinstance(genesis, str) or not re.fullmatch(r"[0-9a-f]{64}", genesis):
         raise ValueError("genesis_hash must be 32 bytes of lowercase hex")
@@ -35,6 +37,8 @@ def signing_bytes(tx):
         act = b"\x00" + text(action["to"]) + uint(action["amount"]).to_bytes(8, "little")
     elif action["type"] == "register_name":
         act = b"\x01" + text(action["name"])
+    elif action["type"] == "renew_name":
+        act = b"\x2d" + text(action["name"]) + bytes([uint(action["years"], 255)])
     else:
         raise ValueError(f"unsupported action: {action['type']}")
     return (b"BLOCKULA_TX_V3" + text(tx["chain_id"]) + bytes.fromhex(genesis)
@@ -64,7 +68,15 @@ def parse_fang(amount):
     if not isinstance(amount, str) or not re.fullmatch(r"[0-9]+(?:\.[0-9]{1,9})?", amount):
         raise ValueError("amount must be a decimal FANG string or integer drops (not float)")
     whole, _, fraction = amount.partition(".")
-    return uint(int(whole) * 1_000_000_000 + int(fraction.ljust(9, "0")))
+    return uint(int(whole) * DROPS_PER_FANG + int(fraction.ljust(9, "0")))
+
+
+def format_fang(drops, *, unit="FANG"):
+    """Format integer drops (or a base-10 drops string) as a decimal coin string without floats."""
+    n = uint(drops)
+    whole, frac = divmod(n, DROPS_PER_FANG)
+    formatted = f"{whole}.{frac:09d}".rstrip("0") if frac else str(whole)
+    return f"{formatted} {unit}" if unit else formatted
 
 
 def bare_name(name):

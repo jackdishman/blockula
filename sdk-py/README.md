@@ -22,8 +22,15 @@ print(receipt["summary"])
 print(client.account(bob.address))
 ```
 
-Reads: `status()`, `account(address_or_name)`, `name(name)`, `tx(id)`,
-`blocks(limit=20, before=None)`, and `fees()`. They return the node's JSON.
+Reads: `status()`, `account(address_or_name)`, `history(address_or_name, before=None, limit=None)`,
+`name(name)`, `tx(id)`, `block(height_or_hash)`, `blocks(limit=20, before=None)`,
+`validators()`, `fees()`, `proposals(status=None, limit=None)`, `proposal(proposal_id)`,
+`programs(after=None, limit=None)`, `program(address)`, `params()`, `hunts(status=None)`,
+`hunt(hunt_id)`, `contributions()`, `claims(status=None, account=None, limit=None)`,
+and `claim(claim_id)`. They return the node's JSON.
+Wallet helpers include `balance()`, `send(...)`, `register_name(name)`,
+`renew_name(name, years=1)`, and `faucet()`; `format_fang(drops)` formats integer drops
+back to decimal FANG strings without floats.
 `Wallet.from_seed(bytes_or_hex, client)` derives the same key/address as the
 TS SDK. The SDK never saves seeds or reads an existing wallet file.
 

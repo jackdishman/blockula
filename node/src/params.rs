@@ -118,7 +118,7 @@ chain_params! { |day, epoch|
     /// Burned when a tx creates an account (DEC-6).
     account_creation_fee: FANG / 10, [0, 100 * FANG];
     /// How far ahead a tx's `valid_until` may be (an hour of blocks).
-    max_tx_validity_blocks: day / 24, [10, day];
+    max_tx_validity_blocks: (day / 24).max(10), [10, day];
     /// Most a tx may tip, as a multiple of its base fee in the block that includes it: enough to
     /// bid for priority, never enough for one signature to move a balance to the proposer.
     tip_cap_multiple: 20, [1, 1_000];
@@ -178,7 +178,7 @@ chain_params! { |day, epoch|
     /// … and most ghost tx bytes per block (bounds proof verification per block).
     ghost_max_block_bytes: MIB, [0, CODEC_MAX_BLOCK_BYTES];
     /// A spend's anchor stays usable this many blocks after a newer root replaced it.
-    ghost_anchor_window: 1_024, [1, 30 * day];
+    ghost_anchor_window: 1_024.min(30 * day), [1, 30 * day];
     /// Flat fee on top of the byte fee for verifying a ghost tx's proof, burned.
     ghost_verify_fee: FANG / 1_000, [0, FANG];
 }
@@ -632,6 +632,30 @@ mod tests {
         assert!(at_floor.check_governance_floors(&p).is_ok());
         let short = ChainParams { evidence_max_age_epochs: floor - 1, ..c.clone() };
         assert!(short.check_governance_floors(&p).unwrap_err().to_string().contains("evidence_max_age_epochs"));
+    }
+
+    #[test]
+    fn defaults_hold_for_slow_block_times() {
+        // An hour of blocks is under the 10-block floor once a block takes more than 6 minutes:
+        // the default used to fall below it, and summon/create refused the chain
+        // ("max_tx_validity_blocks must be 10-216, got 9").
+        for bt in [360_000, 360_001, 400_000, 600_000, 2_500_000, 3_600_000, 8_640_000] {
+            for epoch in [2, 10, 600] {
+                let p = Params { block_time_ms: bt, epoch_blocks: epoch, ..Default::default() };
+                let c = ChainParams::defaults(&p);
+                c.check(&p).unwrap_or_else(|e| panic!("block time {bt} ms, epoch {epoch}: {e}"));
+                assert!(c.max_tx_validity_blocks >= 10, "block time {bt} ms");
+                ChainParams::with_overrides(&p, &ChainParams::dev_overrides(bt, epoch)).unwrap_or_else(|e| panic!("dev, block time {bt} ms, epoch {epoch}: {e}"));
+            }
+        }
+        // Up to 6 minutes a block, an hour still has at least 10 blocks: the default is unchanged.
+        for (bt, want) in [(1000, 3_600), (5_000, 720), (60_000, 60), (360_000, 10)] {
+            let p = Params { block_time_ms: bt, epoch_blocks: 600, ..Default::default() };
+            assert_eq!(ChainParams::defaults(&p).max_tx_validity_blocks, want, "block time {bt} ms");
+        }
+        // Slower than that, the default is the 10-block floor, still within a day of blocks.
+        let p = Params { block_time_ms: 600_000, epoch_blocks: 2, ..Default::default() };
+        assert_eq!(ChainParams::defaults(&p).max_tx_validity_blocks, 10);
     }
 
     #[test]

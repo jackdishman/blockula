@@ -199,7 +199,7 @@ try {
   }
   // Three tools sign a program transaction, each from the agent's own account only: call_program (test/program-calls.ts), and
   // upload_program_code and create_program (test/program-deploy.ts). None pauses, and none has another name for the same thing.
-  assert.deepEqual(tools.map((t) => t.name).filter((n) => /program|code/.test(n)).sort(), ["call_program", "create_program", "program_code", "program_deploy_preview", "program_show", "program_view", "upload_program_code"], "the program tools, and no other");
+  assert.deepEqual(tools.map((t) => t.name).filter((n) => /program|code/.test(n)).sort(), ["call_program", "create_program", "list_programs", "program_code", "program_deploy_preview", "program_show", "program_view", "upload_program_code"], "the program tools, and no other");
 
   // program_show: the record, the methods as untrusted_method, the digest recomputed, one node's word said so.
   let r = await s.call("program_show", { address: PROGRAM });

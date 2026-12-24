@@ -8,7 +8,7 @@ from Crypto.Signature import mldsa
 
 from .client import Client, ApiError
 from .encoding import (address_from_public_key, is_address, signing_bytes,
-                       parse_fang, bare_name, base_fee, uint, MAX_JSON_INT)
+                       parse_fang, format_fang, bare_name, base_fee, uint, MAX_JSON_INT, MAX_RENEW_YEARS)
 
 
 class Wallet:
@@ -85,9 +85,26 @@ class Wallet:
             tx = self.build({"type": "transfer", "to": to, "amount": str(drops)}, memo=memo)
             return self.client.submit(tx, wait=wait)
 
+    def balance(self):
+        try:
+            account = self.client.account(self.address)
+        except ApiError as error:
+            if error.status != 404:
+                raise
+            return format_fang(0)
+        return format_fang(account.get("balance", "0"))
+
     def register_name(self, name, *, wait=True):
         with self._lock:
             tx = self.build({"type": "register_name", "name": bare_name(name)})
+            return self.client.submit(tx, wait=wait)
+
+    def renew_name(self, name, years=1, *, wait=True):
+        with self._lock:
+            years = uint(years, MAX_RENEW_YEARS)
+            if years < 1:
+                raise ValueError(f"years must be from 1 to {MAX_RENEW_YEARS}")
+            tx = self.build({"type": "renew_name", "name": bare_name(name), "years": years})
             return self.client.submit(tx, wait=wait)
 
     def faucet(self, *, wait=True):

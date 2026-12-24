@@ -458,7 +458,7 @@ pub fn plan<R: BufRead, W: Write>(mut p: Option<&mut Prompter<R, W>>, a: &SetupA
         let drops = vcli::parse_fang(b)?;
         ensure!(drops >= info.min_bond(), "--bond {b} is below the chain's minimum self-bond, {}", in_token(info.min_bond(), &info.token()));
     }
-    Ok(SetupPlan {
+    let plan = SetupPlan {
         node: info.node.clone(),
         chain_id: info.chain_id().to_string(),
         chain_name: info.name(),
@@ -477,7 +477,9 @@ pub fn plan<R: BufRead, W: Write>(mut p: Option<&mut Prompter<R, W>>, a: &SetupA
         service,
         bond: a.bond.clone(),
         min_bond: info.min_bond(),
-    })
+    };
+    needed(&plan)?;
+    Ok(plan)
 }
 
 // ------------------------------------------------------------------------------- services
@@ -1250,17 +1252,24 @@ mod tests {
         for big in ["18446744073.709551615", "18446744072.709551616"] {
             plan.bond = Some(big.into());
             let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| needed(&plan)));
-            let r = r.unwrap_or_else(|_| panic!("--bond {big} panicked"));
-            assert!(r.is_err(), "--bond {big} should be refused");
+            let err = r.unwrap_or_else(|_| panic!("--bond {big} panicked")).unwrap_err();
+            assert!(err.to_string().contains("leaves no room for fees"), "--bond {big}: {err}");
+            // Planning refuses an overflowing --bond before execute() creates a home or key.
+            let planned = plan_from(&SetupArgs { genesis_hash: Some("ab".repeat(32)), host: Some("100.70.0.9".into()), bond: Some(big.into()), ..Default::default() }, &i, &MACHINE);
+            assert!(planned.unwrap_err().to_string().contains("leaves no room for fees"), "plan_from --bond {big}");
         }
+        // The largest --bond that still leaves room for the fee allowance succeeds during planning too.
+        let max_bond = "18446744072.709551615";
+        let max_plan = plan_from(&SetupArgs { genesis_hash: Some("ab".repeat(32)), host: Some("100.70.0.9".into()), bond: Some(max_bond.into()), ..Default::default() }, &i, &MACHINE).unwrap();
+        assert_eq!(needed(&max_plan).unwrap(), u64::MAX);
         plan.bond = None;
         for big in [u64::MAX, u64::MAX - DROPS_PER_FANG + 1] {
             plan.min_bond = big;
             let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| needed(&plan)));
-            let r = r.unwrap_or_else(|_| panic!("min_bond {big} panicked"));
-            assert!(r.is_err(), "min_bond {big} should be refused");
+            let err = r.unwrap_or_else(|_| panic!("min_bond {big} panicked")).unwrap_err();
+            assert!(err.to_string().contains("leaves no room for fees"), "min_bond {big}: {err}");
         }
-        // The largest bond that still leaves room for the fee allowance.
+        // The largest min_bond that still leaves room for the fee allowance.
         plan.min_bond = u64::MAX - DROPS_PER_FANG;
         assert_eq!(needed(&plan).unwrap(), u64::MAX);
     }

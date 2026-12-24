@@ -1,7 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import {
+  claimStatusCounts,
+  extractRepos,
+  filterAndSortClaims,
+  filterAndSortHunts,
+  type ClaimSort,
+  type ClaimStatusFilter,
+  type HuntSort,
+} from "@/lib/contribute-filter";
 import { compactDrops, parseDrops } from "@/lib/explorer/ledger";
 import { useNode } from "@/lib/explorer/node";
 import { to } from "@/lib/explorer/routes";
@@ -23,25 +32,60 @@ export function ProgramState({ id, brief }: { id: string; brief?: boolean }) {
 function HuntsState() {
   const me = useMe();
   const [status, setStatus] = useState<"open" | "awarded" | "cancelled" | "expired" | "">("open");
+  const [repo, setRepo] = useState("");
+  const [query, setQuery] = useState("");
+  const [sort, setSort] = useState<HuntSort>("biggest");
   const all = useNode<HuntsView>("/hunts", { every: 15_000 });
-  const list = (all.data?.hunts ?? []).filter((h) => !status || h.status === status);
-  const open = (all.data?.hunts ?? []).filter((h) => h.status === "open");
+  const hunts = all.data?.hunts ?? [];
+  const repos = useMemo(() => extractRepos(hunts), [hunts]);
+  const list = useMemo(() => filterAndSortHunts(hunts, { status, repo, query, sort }), [hunts, status, repo, query, sort]);
+  const open = hunts.filter((h) => h.status === "open");
   const escrow = open.reduce((s, h) => s + parseDrops(h.amount), 0n);
+  const sortLabel = sort === "newest" ? "newest first" : sort === "funders" ? "most funded first" : "biggest first";
+  const hasFilters = Boolean(repo || query.trim() || sort !== "biggest");
   return (
     <>
       <div className="figures">
         <Stat v={<>{compactDrops(escrow)}<small>{chainUnit()}</small></>} k={<Term k="escrow">in escrow</Term>} />
         <Stat v={open.length} k="open hunts" />
-        <Stat v={(all.data?.hunts ?? []).filter((h) => h.status === "awarded").length} k="awarded" />
+        <Stat v={hunts.filter((h) => h.status === "awarded").length} k="awarded" />
         <Stat v={new Set(open.flatMap((h) => h.funders.map((f) => f.account.address))).size} k="funders" />
       </div>
-      <Section id="hunts" title="Hunts" aside={<span className="dim small">biggest first</span>}>
+      <Section id="hunts" title="Hunts" aside={<span className="dim small">{sortLabel}</span>}>
         <div className="filters" role="group" aria-label="Filter hunts">
           {(["open", "awarded", "cancelled", "expired", ""] as const).map((s) => (
             <button key={s || "all"} className="filter" aria-pressed={status === s} onClick={() => setStatus(s)}>
               {s || "all"}
             </button>
           ))}
+        </div>
+        <div className="filters" role="search">
+          <input
+            type="search"
+            aria-label="Search"
+            placeholder="Search title, repo, #issue, creator…"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            style={{ flex: "1 1 200px", minWidth: 0 }}
+          />
+          {repos.length > 1 && (
+            <select aria-label="Repo" value={repo} onChange={(e) => setRepo(e.target.value)}>
+              <option value="">All repos</option>
+              {repos.map((r) => (
+                <option key={r} value={r}>{r}</option>
+              ))}
+            </select>
+          )}
+          <select aria-label="Sort by" value={sort} onChange={(e) => setSort(e.target.value as HuntSort)}>
+            <option value="biggest">Biggest</option>
+            <option value="newest">Newest</option>
+            <option value="funders">Most funded</option>
+          </select>
+          {hasFilters && (
+            <button type="button" className="filter" onClick={() => { setRepo(""); setQuery(""); setSort("biggest"); }}>
+              Reset
+            </button>
+          )}
         </div>
         {list.length ? (
           <Bars
@@ -58,7 +102,7 @@ function HuntsState() {
             format={(v) => `${v.toLocaleString("en-US")} ${chainUnit()}`}
           />
         ) : (
-          <p className="ledger-empty">No {status} hunts.</p>
+          <p className="ledger-empty">No matching {status} hunts.</p>
         )}
         {me && open.some((h) => h.creator.address === me.address) && <p className="card-note">You can award or cancel the hunts you put up from each hunt&apos;s page.</p>}
       </Section>
@@ -73,11 +117,34 @@ export function claimPill(c: ClaimView) {
   return <StatusPill status={["rejected", "spam"].includes(c.status) ? "failed" : c.status === "scored" ? "finalized" : "pending"}>{c.status.replace(/_/g, " ")}</StatusPill>;
 }
 
+const CLAIM_STATUS_OPTIONS: ReadonlyArray<{ key: ClaimStatusFilter; label: string }> = [
+  { key: "all", label: "All" },
+  { key: "scored", label: "Scored" },
+  { key: "in_seance", label: "In Séance" },
+  { key: "verified", label: "Verified" },
+  { key: "pending", label: "Pending" },
+  { key: "rejected", label: "Rejected" },
+];
+
 function PoolState({ brief }: { brief?: boolean }) {
   const me = useMe();
   const c = useNode<ContributionsView>("/contributions", { every: 10_000 });
-  const claims = useNode<{ claims: ClaimView[] }>("/claims?limit=12", { every: 10_000 });
+  const claims = useNode<{ claims: ClaimView[] }>("/claims?limit=100", { every: 10_000 });
   const souls = useNode<{ souls: SoulRow[] }>("/souls?limit=8", { every: 30_000 });
+  const [claimStatus, setClaimStatus] = useState<ClaimStatusFilter>("all");
+  const [claimRepo, setClaimRepo] = useState("");
+  const [claimQuery, setClaimQuery] = useState("");
+  const [claimSort, setClaimSort] = useState<ClaimSort>("newest");
+
+  const allClaims = claims.data?.claims ?? [];
+  const claimRepos = useMemo(() => extractRepos(allClaims), [allClaims]);
+  const counts = useMemo(() => claimStatusCounts(allClaims), [allClaims]);
+  const visibleClaims = useMemo(
+    () => filterAndSortClaims(allClaims, { status: claimStatus, repo: claimRepo, query: claimQuery, sort: claimSort }),
+    [allClaims, claimStatus, claimRepo, claimQuery, claimSort],
+  );
+  const claimsFiltered = claimStatus !== "all" || Boolean(claimRepo || claimQuery.trim() || claimSort !== "newest");
+
   const d = c.data;
   if (!d) return <p className="dim">Reading the pool…</p>;
   const s = d.open_seance;
@@ -107,10 +174,63 @@ function PoolState({ brief }: { brief?: boolean }) {
           <p className="dim">The next one can open from block #{d.next_seance_at} once at least 2 verified claims have matured and {String(d.rules.min_jury)} jurors are available.</p>
         )}
       </Section>
-      <Section title={<Term k="claim">Recent claims</Term>}>
-        {claims.data?.claims.length ? (
+      <Section
+        title={<Term k="claim">Recent claims</Term>}
+        aside={allClaims.length ? <span className="dim small">{visibleClaims.length === allClaims.length ? plural(allClaims.length, "claim") : `${visibleClaims.length} of ${allClaims.length}`}</span> : null}
+      >
+        {allClaims.length > 0 && (
+          <>
+            <div className="filters" role="group" aria-label="Show">
+              {CLAIM_STATUS_OPTIONS.map((opt) => (
+                <button
+                  key={opt.key}
+                  type="button"
+                  className="filter"
+                  aria-pressed={claimStatus === opt.key}
+                  onClick={() => setClaimStatus(opt.key)}
+                >
+                  {opt.label} ({counts[opt.key]})
+                </button>
+              ))}
+            </div>
+            <div className="filters" role="search">
+              <input
+                type="search"
+                aria-label="Search"
+                placeholder="Search repo, #PR, claimant, familiar…"
+                value={claimQuery}
+                onChange={(e) => setClaimQuery(e.target.value)}
+                style={{ flex: "1 1 200px", minWidth: 0 }}
+              />
+              {claimRepos.length > 1 && (
+                <select aria-label="Repo" value={claimRepo} onChange={(e) => setClaimRepo(e.target.value)}>
+                  <option value="">All repos</option>
+                  {claimRepos.map((r) => (
+                    <option key={r} value={r}>{r}</option>
+                  ))}
+                </select>
+              )}
+              <select aria-label="Sort by" value={claimSort} onChange={(e) => setClaimSort(e.target.value as ClaimSort)}>
+                <option value="newest">Newest</option>
+                <option value="oldest">Oldest</option>
+                <option value="score">Highest score</option>
+                <option value="pr">PR #</option>
+              </select>
+              {claimsFiltered && (
+                <button
+                  type="button"
+                  className="filter"
+                  onClick={() => { setClaimStatus("all"); setClaimRepo(""); setClaimQuery(""); setClaimSort("newest"); }}
+                >
+                  Reset
+                </button>
+              )}
+            </div>
+          </>
+        )}
+        {visibleClaims.length ? (
           <ul className="ledger">
-            {claims.data.claims.map((cl) => (
+            {visibleClaims.map((cl) => (
               <li key={cl.id}>
                 <Link className="ledger-row two" href={to.claim(cl.id)}>
                   <span className="ledger-main">
@@ -128,6 +248,8 @@ function PoolState({ brief }: { brief?: boolean }) {
               </li>
             ))}
           </ul>
+        ) : allClaims.length ? (
+          <p className="ledger-empty">No claims match those filters.</p>
         ) : (
           <p className="ledger-empty">No claims yet. Be the first.</p>
         )}
