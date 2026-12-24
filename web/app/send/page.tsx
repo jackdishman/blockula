@@ -4,7 +4,7 @@ import "@/app/money.css";
 import { isAddress, parseFang, type Tx } from "@blockula/sdk";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { Term } from "@/components/explorer/kit";
 import { PreflightView } from "@/components/explorer/PreflightView";
 import { Party, RawTx, ReviewDetails, ReviewRows, useReveal } from "@/components/explorer/Review";
@@ -19,12 +19,13 @@ import { friendly } from "@/lib/errors";
 import { useGhost } from "@/lib/ghost/context";
 import { PasskeyCheckError } from "@/lib/keys";
 import { checkTx } from "@/lib/explorer/check";
-import { movable, type Preflight } from "@/lib/explorer/preflight";
+import { MIN_NEW_ACCOUNT, movable, type Preflight } from "@/lib/explorer/preflight";
 import type { TxDetail } from "@/lib/explorer/types";
 import { displayFang, fangInput, shortAddr } from "@/lib/format";
 import { lockWords, nameRisks, type LockView, type NameInfo } from "@/lib/money";
 import { PAYMENTS_FINAL } from "@/lib/money-copy";
 import { checkLinkChain, linkChain } from "@/lib/paylink";
+import { looksLikePayLink, sendAmountProblem, sendTotal } from "@/lib/send";
 import { previewer, unsignedOf, useSpendCheck } from "@/lib/spend";
 import type { AccountView, TxView } from "@/lib/types";
 import { useUnlocked } from "@/lib/wallet";
@@ -71,6 +72,7 @@ function useRecipient(input: string): Recipient {
   useEffect(() => {
     const q = input.trim().toLowerCase();
     if (!q) return setR({ state: "empty" });
+    if (looksLikePayLink(input)) return setR({ state: "bad", msg: "That's a payment link. Open it, or paste the name or address it pays." });
     // This chain's address prefix (DEC-7): another network's address is refused, never "converted".
     const hrp = client.pin.prefix ?? MAINNET_PREFIX;
     const prefix = q.match(/^([a-z]+)1[a-z0-9]{40,}$/)?.[1];
@@ -148,43 +150,90 @@ function Send() {
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const recipient = useRecipient(to);
+  const amountRef = useRef<HTMLInputElement>(null);
+  const wasReview = useRef(false);
   // The review replaces the form: bring it into view, wherever the form was scrolled to.
   const revealRef = useReveal<HTMLElement>(!!review && !sent);
+  // Back from Review: the amount is what they usually change, so put the caret there.
+  useEffect(() => {
+    if (review) wasReview.current = true;
+    else if (wasReview.current && !sent) {
+      wasReview.current = false;
+      amountRef.current?.focus();
+    }
+  }, [review, sent]);
 
   // What can move now: v1 nodes report `transferable` (vote and vesting locks hold the rest), and
   // pending payments take theirs first (USER-5, TR-11).
   const can = account ? sendableOf(account as Account) : null;
-  let drops: bigint | null = null;
-  let amountErr: string | null = null;
-  try {
-    if (amount.trim()) {
-      drops = parseFang(amount);
-      if (drops === 0n) amountErr = "Enter more than zero.";
-      else if (can && drops > can.available)
-        amountErr = can.locked > 0n
-          ? `You can send up to ${exact(can.available)} now: ${exact(can.locked)} of your balance is locked ${lockedBy(account as Account, status?.height ?? 0, status?.block_time_ms)}.`
-          : can.pending > 0n
-            ? `You can send up to ${exact(can.available)} now, after your pending transactions.`
-            : `You only have ${exact(can.available)}.`;
-    }
-  } catch {
-    amountErr = "Use a number like 1 or 0.25 (up to 9 decimals).";
-  }
   const memoErr = utf8Len(memo) > 256 ? "Memos are limited to 256 bytes." : null;
   const self = recipient.state === "ok" && recipient.address === wallet.account;
-  const canReview = recipient.state === "ok" && drops !== null && !amountErr && !memoErr && !self && !refused && linkCheck?.state !== "pending";
-
   /**
    * Builds the transfer, unsigned: it's signed only after the passkey check on Confirm. With
    * Priority on, it tips the block's proposer one base fee on top (the same again), well inside
    * the chain's cap (`tip_cap_multiple` × the base fee, 20× by default).
    */
-  const build = async (to: string, amount: bigint) => {
-    const action = { type: "transfer" as const, to, amount: amount.toString() };
+  const build = async (to: string, pay: bigint) => {
+    const action = { type: "transfer" as const, to, amount: pay.toString() };
     const draft = previewer(wallet);
     const plain = await draft.build(action, memo);
     return priority ? draft.build(action, memo, { tip: BigInt(plain.fee) }) : plain;
   };
+  // Price the payment as they type: the fee, and whether this opens their account. Review still
+  // builds the transaction that gets signed; this only keeps a payment the form already knows
+  // will fail from getting there.
+  const [quote, setQuote] = useState<{ fee: bigint; opening: bigint; fresh: boolean } | "pending" | null>(null);
+  const signed = recipient.state === "ok" && !self ? recipient.signed : null;
+  useEffect(() => {
+    if (!signed) {
+      setQuote(null);
+      return;
+    }
+    setQuote("pending");
+    let live = true;
+    let probe = 1n;
+    try {
+      if (amount.trim()) {
+        const d = parseFang(amount);
+        if (d > 0n) probe = d;
+      }
+    } catch {
+      probe = 1n;
+    }
+    const t = setTimeout(async () => {
+      try {
+        const [tx, theirs] = await Promise.all([
+          build(signed, probe),
+          (client.account(signed) as Promise<{ exists?: boolean; creation_fee?: string }>).catch(() => null),
+        ]);
+        if (!live) return;
+        const opening = BigInt(theirs?.creation_fee ?? "0");
+        setQuote({ fee: BigInt(tx.fee), opening, fresh: theirs?.exists === false || opening > 0n });
+      } catch {
+        if (live) setQuote(null);
+      }
+    }, 180);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+    // `build` reads memo and priority; those, the payee and the amount are what change the fee.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [signed, amount, memo, priority, client, wallet]);
+  const priced = quote && quote !== "pending" ? quote : null;
+  const checked = sendAmountProblem({
+    amount,
+    available: can?.available ?? null,
+    locked: can?.locked ?? 0n,
+    pending: can?.pending ?? 0n,
+    lockedWhy: account ? lockedBy(account as Account, status?.height ?? 0, status?.block_time_ms) : "by a vote or vesting",
+    fee: priced?.fee ?? null,
+    opening: priced?.opening ?? 0n,
+    fresh: priced?.fresh === true,
+  });
+  const drops = checked.drops;
+  const amountErr = checked.error;
+  const canReview = recipient.state === "ok" && drops !== null && !amountErr && !memoErr && !self && !refused && linkCheck?.state !== "pending" && quote !== "pending";
 
   /** Everything that can move now, less the fee and what opening their account burns (TR-11). */
   const fillMax = async () => {
@@ -393,11 +442,17 @@ function Send() {
       <Link href="/" className="back">← Home</Link>
       <h1>Send FANG</h1>
       {linkCheck && <PayLinkNotice check={linkCheck} link={link} wallet={client.pin} />}
-      <section className="card stack">
+      <form
+        className="card stack"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (canReview && !busy) void toReview();
+        }}
+      >
         {privateToggle}
         <label className="field">
           <span>To</span>
-          <input value={to} onChange={(e) => setTo(e.target.value)} placeholder={`alice.boo or ${client.pin.prefix ?? MAINNET_PREFIX}1…`} autoCapitalize="none" autoCorrect="off" spellCheck={false} />
+          <input value={to} onChange={(e) => setTo(e.target.value)} placeholder={`alice.boo or ${client.pin.prefix ?? MAINNET_PREFIX}1…`} autoCapitalize="none" autoCorrect="off" autoComplete="off" spellCheck={false} aria-invalid={recipient.state === "bad" || self} />
         </label>
         <div className="name-status" aria-live="polite">
           {recipient.state === "checking" && <Spinner>Looking up…</Spinner>}
@@ -405,14 +460,19 @@ function Send() {
           {self && <span className="warn">That&apos;s you! Pick someone else.</span>}
           {recipient.state === "bad" && <span className="warn">{recipient.msg}</span>}
         </div>
+        {priced?.fresh && recipient.state === "ok" && !self && (
+          <p className="dim small money-cost" data-testid="first-payment">
+            A first payment opens their account: {exact(priced.opening)} is burned, and it must be at least {exact(MIN_NEW_ACCOUNT)}.
+          </p>
+        )}
         <label className="field">
           <span>Amount</span>
           <div className="suffix-input">
-            <input value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.0" inputMode="decimal" />
+            <input ref={amountRef} value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.0" inputMode="decimal" autoComplete="off" aria-invalid={!!amountErr} />
             <span className="suffix"><Unit /></span>
           </div>
         </label>
-        <div className="name-status money-amount-row">
+        <div className="name-status money-amount-row" aria-live="polite">
           {amountErr ? (
             <span className="warn">{amountErr}</span>
           ) : (
@@ -422,27 +482,40 @@ function Send() {
               {can && can.locked > 0n ? ` · ${displayFang(can.locked)} locked` : ""}
             </span>
           )}
-          <button type="button" className="btn small ghost" disabled={recipient.state !== "ok" || self || busy || !can} onClick={fillMax} title={recipient.state === "ok" ? "Everything you can send now, less the fee" : "Choose who to pay first"}>
+          <button type="button" className="btn small ghost" disabled={recipient.state !== "ok" || self || busy || !can} onClick={fillMax} title={recipient.state === "ok" && !self ? "Everything you can send now, less the fee" : "Choose who to pay first"}>
             Max
           </button>
         </div>
+        {priced && drops !== null && !amountErr && (
+          <p className="dim small money-cost" data-testid="send-cost">
+            <span className="money-cost-part">Fee {exact(priced.fee)}</span>
+            {priced.opening > 0n ? (
+              <>
+                {" · "}
+                <span className="money-cost-part">opening their account {exact(priced.opening)}</span>
+              </>
+            ) : null}
+            {" · "}
+            <span className="money-cost-part">Total {exact(sendTotal(drops, priced.fee, priced.opening))}</span>
+          </p>
+        )}
         <label className="field">
           <span>Memo <span className="dim">(optional, public)</span></span>
-          <input value={memo} onChange={(e) => setMemo(e.target.value)} placeholder="trick or treat" />
+          <input value={memo} onChange={(e) => setMemo(e.target.value)} placeholder="trick or treat" autoComplete="off" aria-invalid={!!memoErr} />
         </label>
-        {memoErr && <span className="warn">{memoErr}</span>}
+        {memoErr && <span className="warn" aria-live="polite">{memoErr}</span>}
         <label className="money-check">
           <input type="checkbox" checked={priority} onChange={(e) => setPriority(e.target.checked)} />
           <span>
             Priority <span className="dim small">(doubles the fee as a tip, so busy blocks take it first)</span>
           </span>
         </label>
-        <button className="btn primary" disabled={!canReview || busy} onClick={toReview}>
+        <button className="btn primary" type="submit" disabled={!canReview || busy}>
           {busy ? <Spinner>Preparing…</Spinner> : "Review"}
         </button>
         <ErrorNote error={error} />
         {ghost.state === "off" && <GhostOff card={false} />}
-      </section>
+      </form>
       <details className="how">
         <summary>How names are paid</summary>
         <p className="dim small">

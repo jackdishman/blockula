@@ -21,6 +21,11 @@
 .money-amount-row { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
 .money-amount-row > span { min-width: 0; flex: 1 1 12em; }
 
+/* What this payment will take, once the fee is known: amount, fee, and opening theirs if it's new. */
+.money-cost { margin: 0; }
+/* Each clause wraps as a unit, so a number never leaves its FANG on the next line. */
+.money-cost-part { white-space: nowrap; }
+
 /* A checkbox with its words. */
 .money-check { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
 .money-check input { margin-top: 5px; accent-color: var(--blood); }

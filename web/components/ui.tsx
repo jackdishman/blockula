@@ -6,12 +6,14 @@ import { CHECK_CANCELLED } from "@/lib/errors";
 import { markTutorial } from "@/lib/session";
 import { useTutorialScope } from "@/lib/wallet";
 
-export function Copy({ text, label = "Copy" }: { text: string; label?: string }) {
+export function Copy({ text, label = "Copy", disabled }: { text: string; label?: string; disabled?: boolean }) {
   const [done, setDone] = useState(false);
   return (
     <button
       type="button"
       className="btn small ghost"
+      disabled={disabled}
+      aria-live="polite"
       onClick={async () => {
         try {
           await navigator.clipboard.writeText(text);

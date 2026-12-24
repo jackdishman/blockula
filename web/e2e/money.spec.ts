@@ -19,8 +19,7 @@ const cors = { "access-control-allow-origin": "*" };
 const json = (route: Route, body: unknown) => route.fulfill({ status: 200, contentType: "application/json", headers: cors, body: JSON.stringify(body) });
 
 /**
- * An address with no account yet, answered the same way every time (the mock node opens an
- * account on its first read, so a second read would say it exists).
+ * An address with no account yet, answered the same way every time.
  */
 async function freshAccount(page: Page) {
   await page.route(`${RPC}/api/account/${FRESH}`, (route) =>
@@ -106,30 +105,42 @@ test("Max leaves room for opening a new account", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Confirm & send" })).toBeVisible();
 });
 
-test("a refusal the chain's state settles offers no Send anyway; one it might not, still does", async ({ page }) => {
+test("the form refuses a payment the fee or a first payment's minimum would make fail, before Review", async ({ page }) => {
   await freshAccount(page);
   await createWallet(page);
   await page.getByRole("link", { name: "Send", exact: true }).first().click();
   const f = sendForm(page);
   await expect(page.getByTestId("can-send")).toHaveText("Can send now: 100 FANG, less the fee");
-  // All 100 FANG, with nothing left for the fee: certain.
+  // All 100 FANG, with nothing left for the fee: caught on the form, before Review.
   await f.to.fill(FRESH);
+  await expect(page.getByTestId("first-payment")).toContainText("A first payment opens their account");
   await f.amount.fill("100");
-  await f.review.click();
-  await expect(page.getByTestId("preflight")).toContainText("The chain will refuse this.");
-  await expect(page.getByTestId("preflight")).toContainText("Not enough FANG");
-  await expect(page.getByRole("button", { name: "Send anyway" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Confirm & send" })).toHaveCount(0);
-  await expect(page.getByTestId("cannot-send")).toBeVisible();
-  await page.getByRole("button", { name: "← Edit" }).click();
+  await expect(page.getByText(/You can send up to .* now, after the fee and opening their account/)).toBeVisible();
+  await expect(f.review).toBeDisabled();
 
-  // Less than a new account's minimum first payment: refused by a rule this wallet reads from its
-  // node, so it still lets you try.
+  // Less than a new account's minimum first payment: also caught on the form.
   await f.amount.fill("0.001");
+  await expect(page.getByText("A first payment must be at least 0.01 FANG.")).toBeVisible();
+  await expect(f.review).toBeDisabled();
+
+  // A first payment the chain will take still reviews, with the opening burn in the total.
+  await f.amount.fill("2.5");
+  const cost = page.getByTestId("send-cost");
+  await expect(cost).toHaveText(/^Fee .+ FANG · opening their account .+ FANG · Total .+ FANG$/);
+  // Desktop card and a phone: each clause stays on one line, so a number never leaves its FANG behind.
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const part of await cost.locator(".money-cost-part").all()) {
+      // An inline clause can paint more than one rect on the same line; a wrap shows up as a second top.
+      const tops = await part.evaluate((el) => [...new Set([...el.getClientRects()].map((r) => Math.round(r.top)))]);
+      expect(tops).toHaveLength(1);
+    }
+  }
+  await page.setViewportSize({ width: 1280, height: 720 });
   await f.review.click();
-  await expect(page.getByTestId("preflight")).toContainText("a first payment must be at least 0.01 FANG");
-  await expect(page.getByRole("button", { name: "Send anyway" })).toBeVisible();
-  await expect(page.getByTestId("cannot-send")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Review" })).toBeVisible();
+  await expect(page.getByTestId("opening")).toHaveText(/^0\.1 FANG/);
+  await expect(page.getByRole("button", { name: "Confirm & send" })).toBeVisible();
 });
 
 test("a name gets a warning only when it lapses within the payment's validity, or changed hands lately", async ({ page, node }) => {
