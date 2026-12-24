@@ -61,7 +61,28 @@ pub fn state_machine_programs_profile(data: &[u8]) -> char {
 }
 
 /// The fuzz targets, by name (`fuzz_targets/<name>.rs`, `seeds/<name>/`).
-pub const TARGETS: [&str; 15] = ["cblock", "tx_json", "tx_wire", "ghost_tx", "snapshot_manifest", "state_snapshot", "sync_batch", "epochs_registry", "certificate", "state_machine", "evidence", "program_tx_codec", "program_receipt", "program_commit", "state_machine_programs"];
+pub const TARGETS: [&str; 16] = ["cblock", "tx_json", "tx_wire", "ghost_tx", "snapshot_manifest", "state_snapshot", "sync_batch", "epochs_registry", "certificate", "state_machine", "evidence", "program_tx_codec", "program_receipt", "program_commit", "state_machine_programs", "program_interface_json"];
+
+
+/// `program_interface_json`: strict §3.4 interface JSON parser/encoder
+/// (`programs::interface_json::encode`). Must never panic on arbitrary bytes; every accepted JSON
+/// must encode to canonical `blockula_vm::interface` bytes that decode back and re-render to JSON
+/// encoding to the exact same bytes.
+pub fn program_interface_json(data: &[u8]) -> bool {
+    let Ok(text) = std::str::from_utf8(data) else {
+        return false;
+    };
+    let Ok(bytes) = crate::programs::interface_json::encode(text) else {
+        return false;
+    };
+    let decoded = blockula_vm::interface::decode(&bytes).expect("encoded interface must decode");
+    let reencoded = blockula_vm::interface::encode(&decoded).expect("decoded interface must re-encode");
+    assert_eq!(reencoded, bytes, "binary interface round-trip must be canonical");
+    let rendered = serde_json::to_string(&crate::programs::interface_json::InterfaceJson::from(&decoded)).expect("InterfaceJson serializes");
+    let json_roundtrip = crate::programs::interface_json::encode(&rendered).expect("rendered InterfaceJson must re-encode");
+    assert_eq!(json_roundtrip, bytes, "InterfaceJson round-trip must produce identical bytes");
+    true
+}
 
 /// Runs target `name` on `data`.
 pub fn run(name: &str, data: &[u8]) -> bool {
@@ -81,6 +102,7 @@ pub fn run(name: &str, data: &[u8]) -> bool {
         "program_receipt" => program_receipt(data),
         "program_commit" => program_commit(data),
         "state_machine_programs" => state_machine_programs(data),
+        "program_interface_json" => program_interface_json(data),
         _ => panic!("unknown fuzz target {name}"),
     }
 }
@@ -1653,6 +1675,9 @@ pub fn seeds() -> Vec<(&'static str, &'static str, Vec<u8>)> {
     out.extend(v2::seeds().into_iter().map(|(name, bytes)| ("state_machine_programs", name, bytes)));
     out.extend(receipt::seeds().into_iter().map(|(name, bytes)| ("program_receipt", &*name.leak(), bytes)));
     out.extend(commit::seeds().into_iter().map(|(name, bytes)| ("program_commit", name, bytes)));
+    for (guest, seed_name) in [("counter", "counter.json"), ("token", "token.json"), ("escrow", "escrow.json"), ("router", "router.json")] {
+        out.push(("program_interface_json", seed_name, read(&format!("node/vm/tests/programs/{guest}.iface.json"))));
+    }
     out
 }
 

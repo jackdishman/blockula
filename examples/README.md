@@ -124,3 +124,4 @@ State is in `trickortreat-<name>.json`: the height to resume from and each payme
 ## Other networks
 
 On a chain of your own ([docs/CREATE.md](../docs/CREATE.md)), pass one of its nodes with `--rpc`.
+- [`program-inspect.mjs`](program-inspect.mjs) — read-only deployed-program inspector: prints metadata, `version_digest`, methods, verified code/interface details, and optional `view` calls (no key needed).

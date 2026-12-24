@@ -74,7 +74,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [cblock, tx_json, tx_wire, snapshot_manifest, state_snapshot, sync_batch, epochs_registry, certificate, state_machine, ghost_tx, evidence, program_tx_codec, program_receipt, program_commit, state_machine_programs]
+        target: [cblock, tx_json, tx_wire, snapshot_manifest, state_snapshot, sync_batch, epochs_registry, certificate, state_machine, ghost_tx, evidence, program_tx_codec, program_receipt, program_commit, state_machine_programs, program_interface_json]
     env:
       SECONDS_PER_TARGET: ${{ github.event.inputs.seconds || '300' }}
       TARGET: ${{ matrix.target }}

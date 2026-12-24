@@ -633,14 +633,14 @@ async function requireWallet(): Promise<Wallet> {
 }
 
 /** How clients show and gate each tool (AGENT-9): reads are read-only; what signs moves FANG (fees at least) on a public chain. */
-const READS = new Set(["status", "things_to_do", "tx_status", "wallet_info", "check_name", "lookup", "latest_blocks", "list_validators", "my_stake", "list_proposals", "get_proposal", "list_hunts", "contribution_pool", "my_contributions", "list_programs", "program_show", "program_view", "program_code", "program_deploy_preview", "multisig_show", "ghost_status", "ghost_scan", "ghost_balance"]);
+const READS = new Set(["status", "chain_params", "things_to_do", "tx_status", "wallet_info", "check_name", "lookup", "latest_blocks", "list_validators", "my_stake", "list_proposals", "get_proposal", "list_hunts", "get_hunt", "contribution_pool", "my_contributions", "get_claim", "list_programs", "program_show", "program_view", "program_code", "program_deploy_preview", "multisig_show", "ghost_status", "ghost_scan", "ghost_balance"]);
 const MOVES = new Set(["send", "stake", "unstake", "withdraw_stake", "vote", "register_name", "renew_name", "fund_hunt", "submit_contribution", "link_github", "call_program", "upload_program_code", "create_program", "multisig_propose_send", "multisig_approve", "ghost_address", "ghost_shield", "ghost_send", "ghost_unshield"]);
 const TITLES: Record<string, string> = {
-  status: "Network status", things_to_do: "Things to do", tx_status: "Transaction status", start_dev_node: "Start a dev chain", install_node: "Install the node", summon_chain: "Create a chain",
+  status: "Network status", chain_params: "Chain parameters and fees", things_to_do: "Things to do", tx_status: "Transaction status", start_dev_node: "Start a dev chain", install_node: "Install the node", summon_chain: "Create a chain",
   create_wallet: "Create the agent wallet", use_account: "Act for an account", wallet_info: "Wallet and budget", faucet: "Get test FANG", send: "Send FANG",
   check_name: "Check a name", register_name: "Register a name", renew_name: "Renew a name", lookup: "Look up", latest_blocks: "Latest blocks",
   stake: "Stake FANG", unstake: "Unstake FANG", withdraw_stake: "Withdraw unbonded stake", list_validators: "Validators", my_stake: "My stake", list_proposals: "Governance proposals", get_proposal: "Governance proposal", vote: "Vote",
-  list_hunts: "Hunts", link_github: "Link GitHub", fund_hunt: "Fund a Hunt", contribution_pool: "Contribution pool", submit_contribution: "Claim a contribution", my_contributions: "My contributions",
+  list_hunts: "Hunts", get_hunt: "Hunt details", link_github: "Link GitHub", fund_hunt: "Fund a Hunt", contribution_pool: "Contribution pool", submit_contribution: "Claim a contribution", my_contributions: "My contributions", get_claim: "Contribution claim",
   list_programs: "List programs", program_show: "Show a program", program_view: "Run a program's view", program_code: "Show a program's code", call_program: "Call a program", program_deploy_preview: "Preview a program deploy", upload_program_code: "Upload a program's code", create_program: "Create a program",
   ask_model: "Ask a model (with a receipt)",
   multisig_show: "Shared account (multisig)", multisig_propose_send: "Propose a payment from a shared account", multisig_approve: "Approve a shared account's payment",
@@ -1998,6 +1998,52 @@ tool(
   },
 );
 
+const maybeFang = (v: unknown): string | undefined =>
+  typeof v === "string" && /^\d+$/.test(v) ? formatFang(BigInt(v)) : undefined;
+
+tool("chain_params", "Governance-adjustable chain parameters, genesis timing constants, current suggested fee rates, account-creation fee, and .boo name prices reported by this node.", {}, async () => {
+  const client = await chain();
+  const [paramsRes, feesRes] = await Promise.all([client.params(), client.fees()]);
+  const p = (paramsRes && typeof paramsRes === "object" ? paramsRes : {}) as Record<string, unknown>;
+  const f = (feesRes && typeof feesRes === "object" ? feesRes : {}) as Record<string, unknown>;
+  const rawParams = (p.params && typeof p.params === "object" ? p.params : {}) as Record<string, unknown>;
+  const name3 = maybeFang(rawParams.name_price_3);
+  const name4 = maybeFang(rawParams.name_price_4);
+  const name5 = maybeFang(rawParams.name_price_5);
+  const creationFee = maybeFang(f.account_creation_fee);
+  const iss = (p.issuance && typeof p.issuance === "object" ? p.issuance : null) as Record<string, unknown> | null;
+  const perEpoch = iss ? maybeFang(iss.per_epoch) : undefined;
+  return {
+    ...(p.genesis ? { genesis: chainData(p.genesis) } : {}),
+    fees: {
+      ...(typeof f.height === "number" ? { height: f.height } : {}),
+      ...(f.suggested ? { suggested: chainData(f.suggested) } : {}),
+      ...(creationFee ? { account_creation_fee: creationFee } : {}),
+    },
+    ...(name3 || name4 || name5
+      ? {
+          name_prices: {
+            ...(name3 ? { len_3: name3 } : {}),
+            ...(name4 ? { len_4: name4 } : {}),
+            ...(name5 ? { len_5_plus: name5 } : {}),
+            ...(typeof rawParams.name_renewal_bps === "string" ? { renewal_bps: rawParams.name_renewal_bps } : {}),
+          },
+        }
+      : {}),
+    ...(iss
+      ? {
+          issuance: {
+            ...(typeof iss.year === "number" ? { year: iss.year } : {}),
+            ...(typeof iss.rate_ppm === "number" ? { rate_ppm: iss.rate_ppm } : {}),
+            ...(perEpoch ? { per_epoch: perEpoch } : {}),
+          },
+        }
+      : {}),
+    params: chainData(rawParams),
+    ...(p.programs ? { programs: chainData(p.programs) } : {}),
+  };
+});
+
 tool("latest_blocks", "The most recent blocks, summarized.", { limit: z.number().int().min(1).max(50).default(10) }, async ({ limit }) => {
   const blocks = await (await chain()).blocks(limit);
   return (Array.isArray(blocks) ? blocks : []).map((b: { summary?: unknown; hash?: unknown }) => `${clean(String(b.summary ?? ""), 200)} · ${clean(String(b.hash ?? "")).slice(0, 12)}…`);
@@ -2646,6 +2692,53 @@ tool("list_hunts", described(`Bounties (Hunts) on GitHub issues, with FANG escro
   };
 });
 
+tool(
+  "get_hunt",
+  described(`Full details for a single Hunt (GitHub issue bounty) by id: its escrowed FANG bounty, status, creator, funders, issue link, expiration block, and award details if awarded. Titles and labels are written by strangers. ${UNTRUSTED_NOTE}`),
+  { hunt_id: z.number().int().min(0).describe("the Hunt id") },
+  async ({ hunt_id }) => {
+    const h: any = await (await chain()).hunt(hunt_id);
+    const fmtAmount = (raw: unknown, fallback: unknown) => {
+      const d = dropsOf(raw);
+      return d !== undefined ? formatFang(d) : clean(String(fallback ?? ""), 40);
+    };
+    const labelOf = (l: any) =>
+      l && typeof l === "object"
+        ? {
+            address: clean(String(l.address ?? ""), 100),
+            ...(l.name ? { name: clean(String(l.name), 80) } : {}),
+          }
+        : null;
+    const rawFunders = Array.isArray(h?.funders) ? h.funders : [];
+    return {
+      hunt_id: safeInt(h?.id) ?? hunt_id,
+      status: clean(String(h?.status ?? ""), 40),
+      bounty: fmtAmount(h?.amount, h?.amount_display),
+      repo: clean(String(h?.repo ?? ""), 140),
+      issue_number: safeInt(h?.issue) ?? null,
+      issue_url: clean(String(h?.issue_url ?? ""), 240),
+      untrusted_title: clean(String(h?.title ?? ""), 160),
+      creator: labelOf(h?.creator),
+      created_at_block: safeInt(h?.created_at) ?? null,
+      expires_at_block: safeInt(h?.expires_at) ?? null,
+      funders: rawFunders.slice(0, 50).map((f: any) => ({
+        account: labelOf(f?.account),
+        amount: fmtAmount(f?.amount, f?.amount_display),
+      })),
+      ...(h?.awarded_to ? { awarded_to: labelOf(h.awarded_to) } : {}),
+      ...(h?.awarded_by ? { awarded_by: labelOf(h.awarded_by) } : {}),
+      ...(safeInt(h?.awarded_at) !== undefined ? { awarded_at_block: safeInt(h.awarded_at) } : {}),
+      ...(safeInt(h?.cancelled_at) !== undefined ? { cancelled_at_block: safeInt(h.cancelled_at) } : {}),
+      ...(safeInt(h?.pr) !== undefined ? { pr: safeInt(h.pr) } : {}),
+      ...(h?.pr_url ? { pr_url: clean(String(h.pr_url), 240) } : {}),
+      ...(h?.familiar ? { familiar: clean(String(h.familiar), 80) } : {}),
+      ...(typeof h?.self_awarded === "boolean" ? { self_awarded: h.self_awarded } : {}),
+      explorer: explorer(`hunt/${hunt_id}`),
+      note: `${UNTRUSTED_NOTE} ${NO_VALUE}`,
+    };
+  },
+);
+
 tool("link_github", "Link a GitHub handle to the account this agent acts for, so Hunt awards and pool claims credit it. It needs an owner key: when this agent acts through a session key, ask the user to link GitHub in their wallet instead. First create a PUBLIC gist (as that GitHub user) containing the account's address, then pass the gist id here.", { handle: z.string().regex(/^[A-Za-z0-9-]{1,39}$/).describe("the GitHub username"), gist_id: z.string().regex(/^[0-9a-f]{20,40}$/).describe("the public gist's id (from its URL)") }, async ({ handle, gist_id }) => {
   const w = await requireWallet();
   const r = await submitCapped(w, { type: "link_github", handle, gist_id }, { amount: 0n });
@@ -2718,6 +2811,62 @@ tool("my_contributions", described(`The Soul (reputation), contribution claims, 
     note: `${UNTRUSTED_NOTE} ${NO_VALUE}`,
   };
 });
+
+tool(
+  "get_claim",
+  described(`Full details for a single contribution pool claim by id: PR, claimant, status, bond, validator attestations, Séance score, vesting payout, and any rejection or revert notes. Notes are written by validators or jurors. ${UNTRUSTED_NOTE}`),
+  { claim_id: z.number().int().min(0).describe("the contribution claim id") },
+  async ({ claim_id }) => {
+    const c: any = await (await chain()).claim(claim_id);
+    const fmtAmount = (raw: unknown, fallback: unknown) => {
+      const d = dropsOf(raw);
+      return d !== undefined ? formatFang(d) : clean(String(fallback ?? ""), 40);
+    };
+    const labelOf = (l: any) =>
+      l && typeof l === "object"
+        ? {
+            address: clean(String(l.address ?? ""), 100),
+            ...(l.name ? { name: clean(String(l.name), 80) } : {}),
+          }
+        : null;
+    const atts = Array.isArray(c?.attestations)
+      ? c.attestations.slice(0, 50).map((a: any) => ({
+          validator: labelOf(a?.validator),
+          ok: a?.ok === true,
+          ...(a?.merge_sha ? { merge_sha: clean(String(a.merge_sha), 64) } : {}),
+          ...(a?.note ? { untrusted_note: clean(String(a.note), 200) } : {}),
+          ...(safeInt(a?.at) !== undefined ? { at_block: safeInt(a.at) } : {}),
+        }))
+      : [];
+    return {
+      claim_id: safeInt(c?.id) ?? claim_id,
+      status: clean(String(c?.status ?? ""), 40),
+      repo: clean(String(c?.repo ?? ""), 140),
+      pr: safeInt(c?.pr) ?? null,
+      pr_url: clean(String(c?.pr_url ?? ""), 240),
+      handle: clean(String(c?.handle ?? ""), 60),
+      claimant: labelOf(c?.claimant),
+      ...(c?.familiar ? { familiar: clean(String(c.familiar), 80) } : {}),
+      bond: fmtAmount(c?.bond, c?.bond_display),
+      payout: fmtAmount(c?.payout, c?.payout_display),
+      submitted_at_block: safeInt(c?.submitted_at) ?? null,
+      ...(c?.merge_sha ? { merge_sha: clean(String(c.merge_sha), 64) } : {}),
+      ...(safeInt(c?.verified_at) !== undefined ? { verified_at_block: safeInt(c.verified_at) } : {}),
+      ...(safeInt(c?.eligible_at) !== undefined ? { eligible_at_block: safeInt(c.eligible_at) } : {}),
+      ...(safeInt(c?.expires_at) !== undefined ? { expires_at_block: safeInt(c.expires_at) } : {}),
+      ...(safeInt(c?.seance) !== undefined ? { seance_id: safeInt(c.seance) } : {}),
+      ...(c?.score_display ? { score: chainData(c.score_display) } : {}),
+      ...(c?.soul_awarded_display ? { soul_awarded: chainData(c.soul_awarded_display) } : {}),
+      ...(safeInt(c?.closed_at) !== undefined ? { closed_at_block: safeInt(c.closed_at) } : {}),
+      ...(safeInt(c?.revert_window_until) !== undefined ? { revert_window_until_block: safeInt(c.revert_window_until) } : {}),
+      ...(c?.reason ? { untrusted_note: clean(String(c.reason), 300) } : {}),
+      attestations: atts,
+      ...(c?.revert_attestations ? { revert_attestations: chainData(c.revert_attestations) } : {}),
+      explorer: explorer(`claim/${claim_id}`),
+      note: `${UNTRUSTED_NOTE} ${NO_VALUE}`,
+    };
+  },
+);
 
 // ---- ask_model: a capped model call with a receipt (inference.ts) ----
 

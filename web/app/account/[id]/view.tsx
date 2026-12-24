@@ -14,15 +14,16 @@ import { blocksToHuman, keyCode } from "@/lib/format";
 import { nodeExplorer } from "@/lib/config";
 import { multisigRule, multisigShape } from "@/lib/creators";
 import { sharedHref } from "@/lib/multisig";
-import { activityCsv } from "@/lib/explorer/csv";
-import { bySigner, deltaFor, flowsOf, formatDrops, parseDrops } from "@/lib/explorer/ledger";
+import { distinctKinds, filterAccountTxs, type AccountActivityFilter } from "@/lib/explorer/activity-filter";
+import { activityCsv, activityJson } from "@/lib/explorer/csv";
+import { bySigner, flowsOf, formatDrops, parseDrops } from "@/lib/explorer/ledger";
 import { useNode } from "@/lib/explorer/node";
 import { to } from "@/lib/explorer/routes";
 import type { AccountDetail, ChainStatus, MultisigView, TxDetail } from "@/lib/explorer/types";
 import type { KeyView } from "@/lib/types";
 import { useWallet } from "@/lib/wallet";
 
-type Filter = { by: "all" } | { by: "in" } | { by: "out" } | { by: "key"; key: string };
+type Filter = AccountActivityFilter;
 
 /** Save transactions as a CSV file, amounts signed from `side`. */
 function downloadCsv(txs: TxDetail[], side: string, keys: AccountDetail["keys"], file: string) {
@@ -30,6 +31,16 @@ function downloadCsv(txs: TxDetail[], side: string, keys: AccountDetail["keys"],
   const link = document.createElement("a");
   link.href = url;
   link.download = `${file.replace(/[^\w.-]+/g, "_")}-activity.csv`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** Save transactions as a JSON file, amounts signed from `side`. */
+function downloadJson(txs: TxDetail[], side: string, keys: AccountDetail["keys"], file: string) {
+  const url = URL.createObjectURL(new Blob([activityJson(txs, side, keys)], { type: "application/json;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `${file.replace(/[^\w.-]+/g, "_")}-activity.json`;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
@@ -48,6 +59,8 @@ export default function AccountPage() {
   const multisig = useNode<MultisigView>(known ? `/multisig/${encodeURIComponent(known)}` : null, { every: msPoll ? 10_000 : undefined });
   if (multisig.data && !msPoll) setMsPoll(true);
   const [filter, setFilter] = useState<Filter>({ by: "all" });
+  const [kindFilter, setKindFilter] = useState("all");
+  const [query, setQuery] = useState("");
   const [requesting, setRequesting] = useState(false);
   // The X handle its newest record names (docs/X-LINKING.md): its claim, shown beside the proof post.
   const xLink = useXLink(acct.data);
@@ -76,11 +89,10 @@ export default function AccountPage() {
   const msRead = multisig.data;
   const ms = msRead && msRead.account?.address === addr && Array.isArray(msRead.owners) && Array.isArray(msRead.pending) ? msRead : null;
 
-  const shown = a.recent_txs.filter((t) => {
-    if (filter.by === "all") return true;
-    if (filter.by === "key") return t.signer_key === filter.key && t.from?.address === addr;
-    return deltaFor(t, addr).direction === filter.by;
-  });
+  const kinds = distinctKinds(a.recent_txs);
+  const activeKind = kindFilter !== "all" && kinds.includes(kindFilter) ? kindFilter : "all";
+  const shown = filterAccountTxs(a.recent_txs, addr, { filter, kind: activeKind, query });
+  const hasActiveFilter = filter.by !== "all" || activeKind !== "all" || query.trim() !== "";
   const pc = a.contribution;
   const hasContribution = pc && (pc.soul.points > 0 || pc.claims.length || pc.juror || pc.vouched_by || pc.vouching_for.length || pc.rewards.total_display !== "0 FANG");
 
@@ -200,6 +212,10 @@ export default function AccountPage() {
                     <button className="link small" onClick={() => downloadCsv(shown, addr, a.keys, name ?? addr)} title="Download these transactions as a spreadsheet, signed from this account's side; its exact and note columns say which rows moved more than the transaction records">
                       Export CSV
                     </button>
+                    {" · "}
+                    <button className="link small" onClick={() => downloadJson(shown, addr, a.keys, name ?? addr)} title="Download these transactions as JSON, signed from this account's side">
+                      Export JSON
+                    </button>
                   </>
                 )}
               </span>
@@ -219,7 +235,54 @@ export default function AccountPage() {
                   </button>
                 ))}
             </div>
-            <Ledger txs={shown} side={addr} me={me} keys={a.keys} myKeyId={wallet?.keyId} head={head} blockMs={blockMs} empty={filter.by === "all" ? "No activity yet. Spooky quiet." : "Nothing matches that filter."} />
+            {a.recent_txs.length > 0 && (
+              <div className="row-gap mt-8" style={{ alignItems: "center", flexWrap: "wrap" }}>
+                {kinds.length > 1 && (
+                  <label className="small dim" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                    Type
+                    <select
+                      value={activeKind}
+                      onChange={(e) => setKindFilter(e.target.value)}
+                      aria-label="Filter by transaction type"
+                      style={{ width: "auto", padding: "4px 8px", fontSize: "0.85rem" }}
+                    >
+                      <option value="all">All types</option>
+                      {kinds.map((k) => (
+                        <option key={k} value={k}>
+                          {k.replace(/_/g, " ")}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                <input
+                  type="search"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Search tx id, counterparty, memo…"
+                  aria-label="Search account activity"
+                  style={{ flex: "1 1 180px", minWidth: 160, maxWidth: 320, padding: "4px 8px", fontSize: "0.85rem" }}
+                />
+                {hasActiveFilter && (
+                  <span className="dim small">
+                    {shown.length} of {a.recent_txs.length}
+                    {" · "}
+                    <button
+                      type="button"
+                      className="link small"
+                      onClick={() => {
+                        setFilter({ by: "all" });
+                        setKindFilter("all");
+                        setQuery("");
+                      }}
+                    >
+                      Clear
+                    </button>
+                  </span>
+                )}
+              </div>
+            )}
+            <Ledger txs={shown} side={addr} me={me} keys={a.keys} myKeyId={wallet?.keyId} head={head} blockMs={blockMs} empty={!hasActiveFilter ? "No activity yet. Spooky quiet." : "Nothing matches that filter."} />
           </Section>
         </div>
 
