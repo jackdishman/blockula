@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { ageOf, Fang, NotFound, plural, Section, Term, useMe, whoText } from "@/components/explorer/kit";
+import { countDirectoryRoles, filterDirectoryAccounts, type BoosRoleFilter } from "@/lib/explorer/boos-filter";
 import { nodeGet, useNode } from "@/lib/explorer/node";
 import { to } from "@/lib/explorer/routes";
 import type { AccountsPage, ChainStatus, DirectoryAccount, NamesPage } from "@/lib/explorer/types";
@@ -31,6 +32,7 @@ export default function PeoplePage() {
   const me = useMe();
   const [sort, setSort] = useState<Sort>("balance");
   const [q, setQ] = useState("");
+  const [role, setRole] = useState<BoosRoleFilter>("all");
   const status = useNode<ChainStatus>("/status", { every: 5000 });
   const first = useNode<AccountsPage>(`/accounts?sort=${sort}&limit=${PAGE}`, { every: 10_000 });
   const recentNames = useNode<NamesPage>("/names?limit=12", { every: 10_000 });
@@ -50,7 +52,9 @@ export default function PeoplePage() {
   const blockMs = status.data?.block_time_ms ?? 1000;
 
   const needle = q.trim().toLowerCase().replace(/^@/, "");
-  const shown = needle ? rows.filter((r) => r.names.some((n) => n.toLowerCase().includes(needle)) || r.account.address.toLowerCase().includes(needle)) : rows;
+  const counts = countDirectoryRoles(rows);
+  const shown = filterDirectoryAccounts(rows, { role, query: q });
+  const hasFilter = role !== "all" || needle !== "";
 
   async function loadMore() {
     if (!next || loadingMore) return;
@@ -118,6 +122,41 @@ export default function PeoplePage() {
             <input type="search" aria-label="Find someone" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a name or address" autoComplete="off" spellCheck={false} data-testid="people-search" />
           </label>
         </div>
+        {rows.length > 0 && (
+          <div className="row-gap mt-8" style={{ alignItems: "center", flexWrap: "wrap" }}>
+            <div className="filters" role="group" aria-label="Filter loaded accounts">
+              {(
+                [
+                  { key: "all", label: `All (${counts.total})` },
+                  { key: "named", label: `Named (${counts.named})` },
+                  { key: "validators", label: `Validators (${counts.validators})` },
+                  { key: "programs", label: `Programs (${counts.programs})` },
+                  { key: "hide-system", label: "Hide system" },
+                ] as const
+              ).map((f) => (
+                <button key={f.key} type="button" className="filter" aria-pressed={role === f.key} onClick={() => setRole(f.key)} data-testid={`role-${f.key}`}>
+                  {f.label}
+                </button>
+              ))}
+            </div>
+            {hasFilter && (
+              <span className="dim small">
+                {shown.length} of {rows.length}
+                {" · "}
+                <button
+                  type="button"
+                  className="link small"
+                  onClick={() => {
+                    setRole("all");
+                    setQ("");
+                  }}
+                >
+                  Clear
+                </button>
+              </span>
+            )}
+          </div>
+        )}
 
         {recentRefused ? (
           <p className="dim">This node has too many accounts to rank them all by activity. Try Richest or Names.</p>
@@ -128,12 +167,12 @@ export default function PeoplePage() {
             {sort === "names" && page.total === 0 && <p className="dim">Nobody has registered a name yet.</p>}
             <ol className="people-list" data-testid="people-list">
               {shown.map((r, i) => (
-                <PersonRow key={r.account.address} row={r} rank={sort === "balance" && !needle ? i + 1 : null} me={me?.address ?? null} head={head} blockMs={blockMs} />
+                <PersonRow key={r.account.address} row={r} rank={sort === "balance" && !hasFilter ? i + 1 : null} me={me?.address ?? null} head={head} blockMs={blockMs} />
               ))}
             </ol>
-            {needle && shown.length === 0 && (
+            {hasFilter && shown.length === 0 && (
               <p className="dim">
-                No one loaded here matches. <Link href={to.account(lookupRef(q.trim()))}>Look up {lookupRef(q.trim())}</Link>
+                No loaded accounts match.{needle ? <> <Link href={to.account(lookupRef(q.trim()))}>Look up {lookupRef(q.trim())}</Link></> : null}
               </p>
             )}
             {next && !needle && (

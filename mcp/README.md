@@ -40,9 +40,9 @@ The network is chosen by the user, once, in the MCP's configuration, and nothing
 | Wallet | `create_wallet`, `use_account`, `wallet_info`, `faucet` (test chains), `send` |
 | Names | `check_name`, `register_name`, `renew_name` |
 | Staking | `list_validators`, `stake`, `unstake`, `withdraw_stake`, `my_stake` |
-| Governance | `list_proposals`, `vote` |
+| Governance | `list_proposals`, `get_proposal`, `vote` |
 | Shared accounts (multisig) | `multisig_show`; `multisig_propose_send`, `multisig_approve` (payments only, with an owner key) |
-| Hunts and contributions | `list_hunts`, `link_github`, `fund_hunt`, `contribution_pool`, `submit_contribution`, `my_contributions` |
+| Hunts and contributions | `list_hunts`, `get_hunt`, `link_github`, `fund_hunt`, `contribution_pool`, `submit_contribution`, `my_contributions`, `get_claim` |
 | Programs | `list_programs`, `program_show`, `program_view`, `program_code` (and `lookup` of a program address or code hash), `program_deploy_preview`; `call_program`, `upload_program_code`, `create_program` (the agent's own account only) |
 | Ghost Mode (test chains, unaudited) | `ghost_status`, `ghost_address`, `ghost_scan`, `ghost_balance`; `ghost_shield`, `ghost_send`, `ghost_unshield` (the agent's own account only) |
 | Running chains | `install_node`, `start_dev_node`, `summon_chain` |
@@ -54,10 +54,10 @@ Tools carry a title and annotations: the reads are `readOnlyHint`, and everythin
 {
   "permissions": {
     "allow": [
-      "mcp__blockula__status", "mcp__blockula__things_to_do", "mcp__blockula__tx_status", "mcp__blockula__wallet_info",
+      "mcp__blockula__status", "mcp__blockula__chain_params", "mcp__blockula__things_to_do", "mcp__blockula__tx_status", "mcp__blockula__wallet_info",
       "mcp__blockula__check_name", "mcp__blockula__lookup", "mcp__blockula__latest_blocks",
-      "mcp__blockula__list_validators", "mcp__blockula__my_stake", "mcp__blockula__list_proposals", "mcp__blockula__list_hunts",
-      "mcp__blockula__contribution_pool", "mcp__blockula__my_contributions",
+      "mcp__blockula__list_validators", "mcp__blockula__my_stake", "mcp__blockula__list_proposals", "mcp__blockula__get_proposal", "mcp__blockula__list_hunts",
+      "mcp__blockula__get_hunt", "mcp__blockula__contribution_pool", "mcp__blockula__my_contributions", "mcp__blockula__get_claim",
       "mcp__blockula__list_programs", "mcp__blockula__program_show", "mcp__blockula__program_view", "mcp__blockula__program_code", "mcp__blockula__program_deploy_preview",
       "mcp__blockula__ghost_status", "mcp__blockula__ghost_scan", "mcp__blockula__ghost_balance"
     ]

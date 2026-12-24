@@ -954,8 +954,8 @@ mod tests {
             assert!(!lines.join("\n").contains("garlic"), "gov list shows what the vote binds, not the summary: {lines:?}");
             assert!(proposal_lines(&p, true).iter().filter(|l| l.contains("garlic")).all(|l| l.starts_with("   the node's own note (its text, not bound by any vote)")));
         }
-        gov(GovCmd::Show { id, rpc: Rpc { rpc: liar1.clone() } }, &dir).unwrap();
-        gov(GovCmd::List { status: None, rpc: Rpc { rpc: liar1 } }, &dir).unwrap();
+        gov(GovCmd::Show { id, json: false, rpc: Rpc { rpc: liar1.clone() } }, &dir).unwrap();
+        gov(GovCmd::List { status: None, json: false, rpc: Rpc { rpc: liar1 } }, &dir).unwrap();
 
         // (b) Two-faced: the list (what `gov list` shows) says it's a harmless text proposal; the
         // single read `gov vote` makes tells the truth.
@@ -1054,7 +1054,7 @@ mod tests {
         let lied = multisig_lines(&m, &me, &garlic_node, &proposals);
         assert!(lied.iter().any(|l| l.contains(&format!("on: NOT what the node shows as proposal #{id}")) && l.contains(&truth)), "{lied:?}");
         assert!(!lied.join("\n").contains(&format!("multisig approve {ballot_id}")), "no approval command for it: {lied:?}");
-        multisig(MultisigCmd::Show { account: me.clone(), rpc: Rpc { rpc: garlic_node.clone() } }, &dir).unwrap();
+        multisig(MultisigCmd::Show { account: me.clone(), json: false, rpc: Rpc { rpc: garlic_node.clone() } }, &dir).unwrap();
         let err = multisig(MultisigCmd::Approve { id: ballot_id, digest: Some(action_digest(&ballot)), yes: true, signer: signer(&garlic_node) }, &dir).unwrap_err().to_string();
         assert!(err.contains(&format!("can't confirm what multisig action #{ballot_id} does")) && err.contains("Nothing was signed"), "{err}");
         assert!(posted_g.lock().is_empty(), "no approval signed for a vote whose proposal the node misrepresents");
