@@ -208,7 +208,11 @@ const fake: Server = createServer((req, res) => {
     if (path.startsWith("/account/") && mode.accountNonce === "down") return reply(500, { error: "busy" });
     if (path.startsWith("/account/")) return reply(200, { account: { address: path.slice(9), name: null }, balance: "0", nonce: mode.accountNonce ?? 0, next_nonce: nextNonce(path.slice(9)), keys: [{ key_id: originalKey(path.slice(9)), label: "original key", role: { type: "owner" }, added_at: 0, spent_this_period: "0", window_start: 0 }], recent_txs: [] });
     if (path === `/staking/${stakingFor}`) return reply(200, staking());
-    if (path === "/proposal/1") return reply(200, { id: 1, kind: { type: "text" }, title: "Plant garlic", url: "https://forum.example/p/1", status: "voting" });
+    if (path === "/proposal/1") return reply(200, {
+      id: 1, kind: { type: "text" }, title: "Plant garlic", url: "https://forum.example/p/1", status: "voting",
+      deposit: (10n * FANG).toString(), created_at: 5, voting_end: 99, voters: 1, votes_swept: false,
+      votes: [{ voter: { address: BOB, name: "bob.boo" }, aye: true, amount: (5n * FANG).toString(), conviction: 2, weight: { drops: (10n * FANG).toString() }, locked_until: 200, council: null, at: 8 }],
+    });
     // gap-7-6: proposal #9 is a 10,000,000 FANG treasury spend to Mallory. `gov.summaryLie`: the
     // node keeps the kind, title and link true and rewrites only its own summary; `gov.twoFaced`:
     // the list shows a harmless text proposal, the single read tells the truth.
@@ -531,8 +535,40 @@ gov.twoFaced = false;
 r = await s.call("vote", { proposal_id: 9, proposal_digest: shown.proposal_digest, vote: "nay", amount: "0.5" });
 assert.ok(!r.error && /^Pay 10,000,000 FANG/.test(r.json().voted_on.does), r.text);
 assert.equal((posted.at(-1)!.action as { proposal_digest?: string }).proposal_digest, shown.proposal_digest);
+// get_proposal returns single-proposal details (deposit, votes, voters, votes_swept) with the same anti-spoofing does + proposal_digest.
+r = await s.call("get_proposal", { proposal_id: 1 });
+assert.ok(!r.error, r.text);
+const gp1 = r.json();
+assert.equal(gp1.id, 1);
+assert.equal(gp1.proposal_digest, GARLIC);
+assert.equal(gp1.deposit, "10 FANG");
+assert.equal(gp1.created_at_block, 5);
+assert.equal(gp1.voters, 1);
+assert.equal(gp1.votes_swept, false);
+assert.equal(gp1.votes.length, 1);
+assert.equal(gp1.votes[0].voter, "bob.boo");
+assert.equal(gp1.votes[0].vote, "aye");
+assert.equal(gp1.votes[0].amount, "5 FANG");
+assert.equal(gp1.votes[0].weight, "10 FANG");
+r = await s.call("get_proposal", { proposal_id: 9, include_votes: false });
+assert.ok(!r.error, r.text);
+const gp9 = r.json();
+assert.equal(gp9.does, `Pay 10,000,000 FANG from the treasury to ${MALLORY}`);
+assert.ok(!r.text.includes("garlic"), "get_proposal doesn't relay the node's summary");
+assert.equal(gp9.proposal_digest, shown.proposal_digest);
+assert.equal(gp9.votes, undefined);
+// chain_params reads /api/params and /api/fees and formats drop amounts in FANG.
+mode.prices.params = true;
+r = await s.call("chain_params");
+assert.ok(!r.error, r.text);
+const cp = r.json();
+assert.equal(cp.fees.account_creation_fee, "0.1 FANG");
+assert.equal(cp.name_prices.len_3, "100 FANG");
+assert.equal(cp.name_prices.len_4, "25 FANG");
+assert.equal(cp.name_prices.len_5_plus, "5 FANG");
+assert.equal(cp.name_prices.renewal_bps, "2000");
 await s.close();
-console.log("✓ list_proposals renders what a proposal does from its kind (not the node's summary) with the digest; vote binds that digest and refuses a proposal that reads differently now");
+console.log("✓ list_proposals & get_proposal render what a proposal does from its kind (not the node's summary) with the digest; vote binds that digest and refuses a proposal that reads differently now");
 // F68/F72 (round 2): a node that answers 400 but keeps and relays each tx. Before, every refusal
 // gave its reservation back: five sends went out against a 1 FANG day and the ledger read 0.
 resetLedger();

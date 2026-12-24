@@ -10,6 +10,7 @@ Scripts that use [`@blockula/sdk`](../sdk-ts/README.md) the way [docs/INTEGRATIO
 | [`guestbook.mjs`](guestbook.mjs) | `serve` logs each signature (a payment with a memo) sent to a name; `read` prints the latest ones from any node, with no key, as inert text. Plain payments only: it doesn't read the demo chain's guestbook program |
 | [`shared-tab.mjs`](shared-tab.mjs) | A shared tab for a trip or a house ([USE-CASES.md](../docs/USE-CASES.md#1-a-shared-tab-for-a-trip-or-a-house)): reads what a group's `.boo` names paid each other, then prints who owes whom and the fewest payments that settle it. Reads only, with no key |
 | [`club-vote.mjs`](club-vote.mjs) | A club that votes ([USE-CASES.md](../docs/USE-CASES.md#3-a-club-that-votes)): lists a chain's open proposals as a voter should see them, what each does rendered from its bound content (never the node's summary), tallies, turnout against quorum, blocks left, and the digest and command to vote. Reads only, with no key |
+| [`validator-watch.mjs`](validator-watch.mjs) | Watch a chain's validator set and missed-slot liveness (`Client.validators()`), optionally filtering to one validator, printing `--json`, or gating alerts with `--check` / `--max-missed`. Reads only, with no key |
 | [`bounty-board.mjs`](bounty-board.mjs) | A team's bounty board ([USE-CASES.md](../docs/USE-CASES.md#4-a-teams-bounty-board)): a repo's open Hunts as a Markdown table, biggest first, with the issue linked, the bounty, how many funded it and when it expires, for a README or a [GitHub Actions job summary](#a-bounty-board-in-a-job-summary). Hunt titles are escaped to plain text. Reads only, with no key |
 
 ## Run them against `blockula dev`
@@ -123,3 +124,4 @@ State is in `trickortreat-<name>.json`: the height to resume from and each payme
 ## Other networks
 
 On a chain of your own ([docs/CREATE.md](../docs/CREATE.md)), pass one of its nodes with `--rpc`.
+- [`program-inspect.mjs`](program-inspect.mjs) — read-only deployed-program inspector: prints metadata, `version_digest`, methods, verified code/interface details, and optional `view` calls (no key needed).

@@ -524,7 +524,7 @@ async fn the_program_commands_run_against_a_served_chain() {
     assert_eq!(burned(&s, third).await, 0, "an adopted account pays no creation fee");
     assert!(s.run(bound("alice.boo".into())).await.is_err(), "a name isn't a program");
     // A view of a view method reads it; a call method isn't a view and a view isn't a call.
-    let view = |method: &str| ProgramCmd::View { address: program_address.clone(), method: method.into(), input: None, bindings: vec![], fuel: None, rpc: Rpc { rpc: s.rpc.clone() } };
+    let view = |method: &str| ProgramCmd::View { address: program_address.clone(), method: method.into(), input: None, bindings: vec![], fuel: None, json: false, rpc: Rpc { rpc: s.rpc.clone() } };
     s.run(view("get")).await.unwrap();
     let e = s.run(view("increment")).await.unwrap_err().to_string();
     assert!(e.contains("is a call, which only a transaction runs"), "{e}");
@@ -544,11 +544,13 @@ async fn the_program_commands_run_against_a_served_chain() {
     assert!(e.contains("isn't payable"), "{e}");
 
     // The reads.
-    s.run(ProgramCmd::Show { address: program_address.clone(), rpc: Rpc { rpc: s.rpc.clone() } }).await.unwrap();
-    s.run(ProgramCmd::Code { hash: wasm_hash.clone(), rpc: Rpc { rpc: s.rpc.clone() } }).await.unwrap();
+    s.run(ProgramCmd::Show { address: program_address.clone(), json: false, rpc: Rpc { rpc: s.rpc.clone() } }).await.unwrap();
+    s.run(ProgramCmd::Show { address: program_address.clone(), json: true, rpc: Rpc { rpc: s.rpc.clone() } }).await.unwrap();
+    s.run(ProgramCmd::Code { hash: wasm_hash.clone(), json: false, rpc: Rpc { rpc: s.rpc.clone() } }).await.unwrap();
+    s.run(ProgramCmd::Code { hash: wasm_hash.clone(), json: true, rpc: Rpc { rpc: s.rpc.clone() } }).await.unwrap();
     s.run(ProgramCmd::Interface { what: interface_hash.clone(), file: None, rpc: Rpc { rpc: s.rpc.clone() } }).await.unwrap();
     s.run(ProgramCmd::Interface { what: "encode".into(), file: Some(iface.clone()), rpc: Rpc { rpc: "http://unused.invalid".into() } }).await.unwrap();
-    assert!(s.run(ProgramCmd::Show { address: keys(BOB).address_with("boo"), rpc: Rpc { rpc: s.rpc.clone() } }).await.is_err(), "no such program");
+    assert!(s.run(ProgramCmd::Show { address: keys(BOB).address_with("boo"), json: false, rpc: Rpc { rpc: s.rpc.clone() } }).await.is_err(), "no such program");
 
     // Pause: the validator's own key; its program transactions stop from the next block.
     let before = s.get("/params").await["programs"]["status"].clone();
@@ -853,4 +855,64 @@ async fn a_node_that_lies_gets_a_refusal_and_no_signature() {
     let e = s.run(call(via(&lie))).await.unwrap_err().to_string();
     assert!(e.contains("doesn't report") && e.contains("version digest"), "{e}");
     assert_eq!(nonce_of(&s).await, signed, "nothing was signed for any of them");
+}
+
+#[test]
+fn program_read_commands_parse_optional_json_flag() {
+    use clap::Parser;
+    #[derive(Parser)]
+    struct Prog {
+        #[command(subcommand)]
+        cmd: ProgramCmd,
+    }
+    let parse = |args: &[&str]| Prog::try_parse_from(std::iter::once(&"program").chain(args)).map(|p| p.cmd);
+
+    assert!(matches!(parse(&["show", "boo1abc"]).unwrap(), ProgramCmd::Show { address, json: false, .. } if address == "boo1abc"));
+    assert!(matches!(parse(&["show", "boo1abc", "--json"]).unwrap(), ProgramCmd::Show { address, json: true, .. } if address == "boo1abc"));
+    assert!(matches!(parse(&["code", "aa"]).unwrap(), ProgramCmd::Code { hash, json: false, .. } if hash == "aa"));
+    assert!(matches!(parse(&["code", "aa", "--json"]).unwrap(), ProgramCmd::Code { hash, json: true, .. } if hash == "aa"));
+    assert!(matches!(parse(&["view", "boo1abc", "ping"]).unwrap(), ProgramCmd::View { method, json: false, .. } if method == "ping"));
+    assert!(matches!(parse(&["view", "boo1abc", "ping", "--json"]).unwrap(), ProgramCmd::View { method, json: true, .. } if method == "ping"));
+}
+
+#[test]
+fn program_list_path_validates_args() {
+    assert_eq!(list_path(None, None).unwrap(), "/programs");
+    assert_eq!(list_path(None, Some(25)).unwrap(), "/programs?limit=25");
+    assert!(list_path(None, Some(0)).is_err());
+    assert!(list_path(None, Some(crate::programs::api::PROGRAMS_PAGE_MAX + 1)).is_err());
+    assert!(list_path(Some("alice.boo"), None).is_err());
+    let addr = keys(ALICE).address();
+    assert_eq!(list_path(Some(&addr), None).unwrap(), format!("/programs?after={addr}"));
+    assert_eq!(list_path(Some(&addr), Some(10)).unwrap(), format!("/programs?after={addr}&limit=10"));
+}
+
+#[test]
+fn program_list_lines_formats_empty_and_paginated_pages() {
+    let empty = serde_json::json!({ "programs": [], "next": null, "total": 0, "height": 42 });
+    assert_eq!(list_lines(&empty), vec!["no programs deployed (height 42)"]);
+
+    let addr = keys(BOB).address();
+    let page = serde_json::json!({
+        "programs": [{
+            "address": addr,
+            "creator": { "address": "boo1creator", "name": "alice.boo" },
+            "created_at": 12,
+            "version": 1,
+            "balance_display": "5 FANG",
+            "items": 3
+        }],
+        "next": addr,
+        "total": 4,
+        "height": 99
+    });
+    let lines = list_lines(&page);
+    assert_eq!(lines.len(), 3);
+    assert_eq!(lines[0], "programs (showing 1 of 4, height 99):");
+    assert!(lines[1].contains(&addr));
+    assert!(lines[1].contains("5 FANG"));
+    assert!(lines[1].contains("v1"));
+    assert!(lines[1].contains("3 items"));
+    assert!(lines[1].contains("created #12 by alice.boo"));
+    assert_eq!(lines[2], format!("next page: --after {addr}"));
 }

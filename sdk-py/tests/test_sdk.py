@@ -164,7 +164,6 @@ class NameTests(unittest.TestCase):
         self.assertEqual(bare_name("\u212Aim"), "kim", "the Kelvin sign lowercases to k")
 
 
-
 class FormatAndErgonomicsTests(unittest.TestCase):
     def test_format_fang_round_trips_and_refuses_bad_inputs(self):
         from blockula import format_fang, parse_fang
@@ -249,6 +248,126 @@ class FormatAndErgonomicsTests(unittest.TestCase):
         for bad_years in (0, 11, -1, 1.5, False):
             with self.subTest(years=bad_years), self.assertRaises(ValueError):
                 wallet.renew_name("alice.boo", bad_years)
+
+
+class GovernanceAndProgramReadTests(unittest.TestCase):
+    def test_proposals_and_proposal_paths_and_validation(self):
+        client = Client("http://127.0.0.1:7070")
+        seen = []
+
+        def fake_call(path, data=None):
+            seen.append(path)
+            return {"ok": True}
+
+        with patch.object(client, "_call", side_effect=fake_call):
+            client.proposals()
+            client.proposals(status="voting", limit=10)
+            client.proposal(0)
+            client.proposal(42)
+
+        self.assertEqual(seen, [
+            "/proposals",
+            "/proposals?status=voting&limit=10",
+            "/proposal/0",
+            "/proposal/42",
+        ])
+
+        for bad in (-1, True, 1.5, "1"):
+            with self.assertRaises(ValueError):
+                client.proposal(bad)
+        for bad_limit in (0, -5, True, "5"):
+            with self.assertRaises(ValueError):
+                client.proposals(limit=bad_limit)
+        for bad_status in ("", "   ", 123):
+            with self.assertRaises(ValueError):
+                client.proposals(status=bad_status)
+
+    def test_programs_and_program_paths_and_validation(self):
+        client = Client("http://127.0.0.1:7070")
+        seen = []
+
+        def fake_call(path, data=None):
+            seen.append(path)
+            return {"ok": True}
+
+        with patch.object(client, "_call", side_effect=fake_call):
+            client.programs()
+            client.programs(after="boo1abc/def", limit=25)
+            client.program("boo1prog/1")
+
+        self.assertEqual(seen, [
+            "/programs",
+            "/programs?after=boo1abc%2Fdef&limit=25",
+            "/program/boo1prog%2F1",
+        ])
+
+        for bad_addr in ("", "   ", 123, None):
+            with self.assertRaises(ValueError):
+                client.program(bad_addr)
+        for bad_after in ("", "   ", 123):
+            with self.assertRaises(ValueError):
+                client.programs(after=bad_after)
+        for bad_limit in (0, -1, False):
+            with self.assertRaises(ValueError):
+                client.programs(limit=bad_limit)
+
+
+class ParamsHuntsClaimsTests(unittest.TestCase):
+    def test_params_and_contributions_routes(self):
+        c = Client("http://localhost:7070")
+        with patch.object(c, "_call", return_value={"ok": True}) as mock_call:
+            self.assertEqual(c.params(), {"ok": True})
+            self.assertEqual(c.contributions(), {"ok": True})
+        self.assertEqual(mock_call.call_args_list[0].args, ("/params",))
+        self.assertEqual(mock_call.call_args_list[1].args, ("/contributions",))
+
+    def test_hunts_and_hunt_routes_and_validation(self):
+        c = Client("http://localhost:7070")
+        with patch.object(c, "_call", return_value={"hunts": []}) as mock_call:
+            c.hunts()
+            c.hunts(status="open")
+            c.hunts(status="awarded")
+            c.hunt(0)
+            c.hunt(42)
+        self.assertEqual(
+            [call.args for call in mock_call.call_args_list],
+            [("/hunts",), ("/hunts?status=open",), ("/hunts?status=awarded",), ("/hunt/0",), ("/hunt/42",)],
+        )
+        with self.assertRaises(ValueError):
+            c.hunts(status="invalid")
+        for bad in (-1, True, "abc", 1.5):
+            with self.subTest(bad=bad), self.assertRaises((ValueError, TypeError)):
+                c.hunt(bad)
+
+    def test_claims_and_claim_routes_and_validation(self):
+        c = Client("http://localhost:7070")
+        with patch.object(c, "_call", return_value={"claims": []}) as mock_call:
+            c.claims()
+            c.claims(status="scored")
+            c.claims(account="alice.boo", limit=25)
+            c.claims(status="in_seance", account="boo1abc", limit=10)
+            c.claim(9)
+        self.assertEqual(
+            [call.args for call in mock_call.call_args_list],
+            [
+                ("/claims",),
+                ("/claims?status=scored",),
+                ("/claims?account=alice.boo&limit=25",),
+                ("/claims?status=in_seance&account=boo1abc&limit=10",),
+                ("/claim/9",),
+            ],
+        )
+        with self.assertRaises(ValueError):
+            c.claims(status="bogus")
+        for bad_acct in ("", "   ", 123):
+            with self.subTest(bad_acct=bad_acct), self.assertRaises(ValueError):
+                c.claims(account=bad_acct)
+        for bad_limit in (-1, False, "abc"):
+            with self.subTest(bad_limit=bad_limit), self.assertRaises((ValueError, TypeError)):
+                c.claims(limit=bad_limit)
+        for bad_id in (-1, False, "abc"):
+            with self.subTest(bad_id=bad_id), self.assertRaises((ValueError, TypeError)):
+                c.claim(bad_id)
 
 if __name__ == "__main__":
     unittest.main()

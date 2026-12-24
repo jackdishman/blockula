@@ -184,6 +184,13 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "program_interface_json"
+path = "fuzz_targets/program_interface_json.rs"
+test = false
+doc = false
+bench = false
+
 [features]
 # Same as node/Cargo.toml: ml-dsa's `zeroize` feature on by default.
 default = ["ml-dsa/zeroize"]

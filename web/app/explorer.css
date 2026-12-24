@@ -109,6 +109,8 @@ a.ledger-row:hover .ledger-summary { text-decoration: underline; text-decoration
 
 /* Filters: one row, above what they scope */
 .filters { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+/* A select is as wide as its longest option (a repo name can be long), so on a phone it may shrink to the row. */
+.filters > select, .filters > input { max-width: 100%; min-width: 0; }
 /* Filters are the kit's chips: one pressed at a time. */
 .filter { padding: 6px 12px; border: 1px solid var(--line-strong); background: var(--bg); color: var(--cream-2); font: 400 12px/16px var(--mono); letter-spacing: 0.02em; cursor: pointer; }
 .filter:hover { border-color: var(--cream); color: var(--cream); }

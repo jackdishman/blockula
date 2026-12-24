@@ -1,7 +1,7 @@
 // lib/explorer/csv.ts: activity export. Run with `npm test -w @blockula/web`.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { activityCsv, cell } from "./explorer/csv.ts";
+import { activityCsv, activityJson, cell } from "./explorer/csv.ts";
 
 const F = 1_000_000_000n;
 const label = (name) => ({ address: `boo1${name}`, name: `${name}.boo`, short: `boo1${name}…` });
@@ -43,4 +43,26 @@ test("rows a transaction can't fully account for say so: v1 kinds, a tip, an acc
   assert.deepEqual([claimed[3], claimed[6], claimed[8]], ["in", "999.999996", "yes"]);
   assert.deepEqual([renewed[6], renewed[8]], ["-0.000004", "no"]);
   assert.match(lines[4], /renewal cost went to the treasury/);
+});
+
+test("activityJson mirrors activityCsv rows with typed fields and string FANG amounts", () => {
+  const out = { id: "a1", summary: "vlad.boo sent 1,000.5 FANG to mina.boo", status: "finalized", height: 7, kind: "transfer", from: vlad, to: mina, amount: String(1000n * F + F / 2n), fee: "4000", signer_key: "k-agent", memo: "=raw" };
+  const parsed = JSON.parse(activityJson([out], "boo1vlad", keys));
+  assert.equal(parsed.length, 1);
+  assert.deepEqual(parsed[0], {
+    block: 7,
+    status: "finalized",
+    kind: "transfer",
+    direction: "out",
+    counterparty: "mina.boo",
+    counterparty_address: "boo1mina",
+    amount_fang: "-1000.500004",
+    fee_fang: "0.000004",
+    exact: true,
+    note: "",
+    signed_by: "claude (agent)",
+    memo: "=raw",
+    summary: "vlad.boo sent 1,000.5 FANG to mina.boo",
+    tx_id: "a1",
+  });
 });

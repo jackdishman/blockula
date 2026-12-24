@@ -229,12 +229,18 @@ pub enum GovCmd {
         /// voting, queued, rejected, executed or failed
         #[arg(long)]
         status: Option<String>,
+        /// Print the node's raw JSON response instead of the summary table
+        #[arg(long)]
+        json: bool,
         #[command(flatten)]
         rpc: Rpc,
     },
     /// Show a proposal: what it does, its tally, its votes
     Show {
         id: u64,
+        /// Print the node's raw JSON response instead of the summary view
+        #[arg(long)]
+        json: bool,
         #[command(flatten)]
         rpc: Rpc,
     },
@@ -529,9 +535,13 @@ fn print_proposal(p: &Value, detail: bool) {
 
 pub fn gov(cmd: GovCmd, dir: &Path) -> Result<()> {
     match cmd {
-        GovCmd::List { status, rpc } => {
+        GovCmd::List { status, json, rpc } => {
             let q = status.map(|s| format!("?status={s}")).unwrap_or_default();
             let v = rt()?.block_on(get(&rpc.rpc, &format!("/proposals{q}")))?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&v)?);
+                return Ok(());
+            }
             let p = &v["params"];
             println!("{} proposals · deposit {} · voting {} blocks, timelock {} · quorum {}‱ of the unlocked supply (at least {})", v["count"], text(&p["proposal_deposit_display"]), p["voting_blocks"], p["timelock_blocks"], p["quorum_bps"], text(&p["quorum_floor_display"]));
             if v["council_active"] == true {
@@ -542,8 +552,12 @@ pub fn gov(cmd: GovCmd, dir: &Path) -> Result<()> {
             }
             Ok(())
         }
-        GovCmd::Show { id, rpc } => {
+        GovCmd::Show { id, json, rpc } => {
             let p = rt()?.block_on(get(&rpc.rpc, &format!("/proposal/{id}")))?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&p)?);
+                return Ok(());
+            }
             print_proposal(&p, true);
             if let Some(t) = p["tally"].as_object() {
                 println!("   quorum {} of {} unlocked: {} · council {}/{} aye, {} nay", text(&t["quorum"]["display"]), text(&t["unlocked_supply"]["display"]), if t["quorum_reached"] == true { "reached" } else { "not reached" }, t["council_ayes"], t["council_size"], t["council_nays"]);
@@ -737,6 +751,9 @@ pub enum MultisigCmd {
     /// Show an account's threshold, owner keys and open proposals
     Show {
         account: String,
+        /// Print the node's raw JSON response instead of the summary view
+        #[arg(long)]
+        json: bool,
         #[command(flatten)]
         rpc: Rpc,
     },
@@ -790,9 +807,13 @@ pub fn multisig(cmd: MultisigCmd, dir: &Path) -> Result<()> {
             println!("  {}/#/tx/{}", remote.rpc.trim_end_matches('/'), tx["id"].as_str().unwrap_or_default());
             Ok(())
         }
-        MultisigCmd::Show { account, rpc } => {
+        MultisigCmd::Show { account, json, rpc } => {
             let rt = rt()?;
             let m = rt.block_on(get(&rpc.rpc, &format!("/multisig/{account}")))?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&m)?);
+                return Ok(());
+            }
             // The proposals pending votes name, read so each vote can be checked against what it binds.
             let mut proposals = std::collections::BTreeMap::new();
             for p in m["pending"].as_array().into_iter().flatten() {
@@ -948,6 +969,19 @@ mod tests {
         assert!(matches!(gov(&format!("vote 3 aye 1 --digest {} --yes", "ab".repeat(32))).unwrap(), GovCmd::Vote { digest: Some(_), yes: true, .. }));
         let ms = Ms::try_parse_from(["multisig", "approve", "7", "--digest", "cd"]).unwrap();
         assert!(matches!(ms.cmd, MultisigCmd::Approve { id: 7, digest: Some(d), yes: false, .. } if d == "cd"));
+    }
+
+    #[test]
+    fn gov_and_multisig_read_commands_parse_optional_json_flag() {
+        let gov = |args: &[&str]| Gov::try_parse_from(std::iter::once(&"gov").chain(args)).map(|g| g.cmd);
+        let ms = |args: &[&str]| Ms::try_parse_from(std::iter::once(&"multisig").chain(args)).map(|m| m.cmd);
+
+        assert!(matches!(gov(&["list"]).unwrap(), GovCmd::List { status: None, json: false, .. }));
+        assert!(matches!(gov(&["list", "--status", "voting", "--json"]).unwrap(), GovCmd::List { status: Some(s), json: true, .. } if s == "voting"));
+        assert!(matches!(gov(&["show", "4"]).unwrap(), GovCmd::Show { id: 4, json: false, .. }));
+        assert!(matches!(gov(&["show", "4", "--json"]).unwrap(), GovCmd::Show { id: 4, json: true, .. }));
+        assert!(matches!(ms(&["show", "team.boo"]).unwrap(), MultisigCmd::Show { account, json: false, .. } if account == "team.boo"));
+        assert!(matches!(ms(&["show", "team.boo", "--json"]).unwrap(), MultisigCmd::Show { account, json: true, .. } if account == "team.boo"));
     }
 
     /// Audit gap-7-6: what the CLI shows a voter or co-signer is its own description of the content
