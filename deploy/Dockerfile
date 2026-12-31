@@ -3,7 +3,7 @@
 # (scripts/check-pins.sh). Bump both deliberately: `docker buildx imagetools inspect <image:tag>`.
 # The served wallet uses exactly the Node.js image used by the release wallet build
 # (WALLET_IMAGE in scripts/reproduce-release.sh; scripts/check-pins.sh checks parity).
-FROM node:22.21.1-bookworm@sha256:b84d52cd45bfe261096ccbf886955d431b8b9ed01b72eaef588e8886bda09e78 AS wallet
+FROM node:26.15.1-bookworm@sha256:46b1474ea201f33d5e7e48161021d9951de265d886ec0e638ebfb430ac3e84be AS wallet
 WORKDIR /src
 COPY package.json package-lock.json ./
 # npm ci resolves all three workspace manifests, but no MCP source is needed here.
@@ -30,7 +30,7 @@ ARG GIT_SHA=unknown
 ENV BLOCKULA_GIT_SHA=$GIT_SHA
 RUN cargo build --release --locked --manifest-path node/Cargo.toml && cp node/target/release/blockula /blockula
 
-FROM debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc
+FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/* \
  && useradd --system --uid 10001 --home /data --shell /usr/sbin/nologin blockula
 COPY --from=build /blockula /usr/local/bin/blockula
